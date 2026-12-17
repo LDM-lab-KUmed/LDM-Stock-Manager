@@ -109,3 +109,26 @@ export async function fetchP2pCatalog(
   const res = await fetch(apiUrl(path));
   return parseJsonResponse<P2pCatalogResponse>(res);
 }
+
+export async function createReagentsBulk(
+  inputs: ReagentFormInput[],
+  actorName: string
+): Promise<Reagent[]> {
+  const BATCH_SIZE = 150;
+  const allCreated: Reagent[] = [];
+
+  for (let i = 0; i < inputs.length; i += BATCH_SIZE) {
+    const chunk = inputs.slice(i, i + BATCH_SIZE);
+    const res = await fetch(apiUrl('/api/reagents/bulk'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: chunk, actorName }),
+    });
+    const data = await parseJsonResponse<{ items: Reagent[]; count: number }>(
+      res
+    );
+    allCreated.push(...(data.items || []));
+  }
+
+  return allCreated;
+}

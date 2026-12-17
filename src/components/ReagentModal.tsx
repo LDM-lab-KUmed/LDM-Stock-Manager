@@ -22,6 +22,7 @@ interface ReagentModalProps {
   p2pCatalog: P2pCatalogItem[];
   p2pLoading: boolean;
   onRefreshP2p: () => void;
+  onOpenCsvImport?: () => void;
   onClose: () => void;
   onSave: (input: ReagentFormInput) => Promise<void>;
   onDelete?: (reagent: Reagent) => Promise<void>;
@@ -53,6 +54,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
   p2pCatalog,
   p2pLoading,
   onRefreshP2p,
+  onOpenCsvImport,
   onClose,
   onSave,
   onDelete,
@@ -208,8 +210,19 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
           <div className="modal-body">
             {!editingReagent && (
               <div className="auto-id-notice">
-                <span>1. 자동 ID 라벨링</span>
-                <span className="auto-id-code">등록 시 LDM-XXXX 자동 발급</span>
+                <span>
+                  자동 ID 라벨링{' '}
+                  <strong className="auto-id-code">LDM-XXXX 자동 발급</strong>
+                </span>
+                {onOpenCsvImport && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onOpenCsvImport}
+                  >
+                    CSV로 여러 개 한 번에 등록
+                  </button>
+                )}
               </div>
             )}
 

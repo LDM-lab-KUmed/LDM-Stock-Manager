@@ -370,7 +370,7 @@ const app = express();
 const distDir = path.join(__dirname, 'dist');
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '1mb' }));
 
 const ALLOWED_ORIGINS = new Set([
   'https://ldm-lab-kumed.github.io',
@@ -522,6 +522,127 @@ app.post('/api/reagents', async (req, res) => {
   } catch (err) {
     console.error('POST /api/reagents error:', err);
     res.status(500).json({ error: '시약 등록 중 오류가 발생했습니다.' });
+  }
+});
+
+app.post('/api/reagents/bulk', async (req, res) => {
+  const rawItems = req.body?.items;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    res.status(400).json({ error: '등록할 시약 항목이 비어 있습니다.' });
+    return;
+  }
+  if (rawItems.length > 200) {
+    res.status(400).json({
+      error: '한 번에 최대 200건까지 등록할 수 있습니다.',
+    });
+    return;
+  }
+
+  const defaultActor = sanitizeStr(req.body?.actorName, 60) || '랩원';
+  const validatedList = [];
+  for (let i = 0; i < rawItems.length; i++) {
+    const v = validateReagentBody({
+      ...rawItems[i],
+      actorName: rawItems[i]?.actorName || defaultActor,
+    });
+    if (v.error) {
+      res.status(400).json({ error: `${i + 1}번째 항목 오류: ${v.error}` });
+      return;
+    }
+    validatedList.push(v.data);
+  }
+
+  const counterRef = db.collection('counters').doc('reagents');
+
+  try {
+    const assignedIds = await db.runTransaction(async (tx) => {
+      const counterSnap = await tx.get(counterRef);
+      const startSeq = counterSnap.exists
+        ? Number(counterSnap.data()?.nextSeq || 1)
+        : 1;
+
+      const ids = [];
+      let lastLabelId = '';
+
+      for (let i = 0; i < validatedList.length; i++) {
+        const seqNumber = startSeq + i;
+        const labelId = formatLabelId(seqNumber);
+        const payload = validatedList[i];
+        const reagentRef = db.collection('reagents').doc(labelId);
+
+        tx.set(reagentRef, {
+          labelId,
+          seqNumber,
+          name: payload.name,
+          manufacturer: payload.manufacturer,
+          catalogNumber: payload.catalogNumber,
+          vendor: payload.vendor,
+          category: payload.category,
+          form: payload.form,
+          concentrationValue: payload.concentrationValue,
+          concentrationUnit: payload.concentrationUnit,
+          solvent: payload.solvent,
+          storageCondition: payload.storageCondition,
+          location: payload.location,
+          quantityAmount: payload.quantityAmount,
+          quantityUnit: payload.quantityUnit,
+          purchaseDate: payload.purchaseDate,
+          expiryDate: payload.expiryDate,
+          memo: payload.memo,
+          createdByName: payload.actorName,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedByName: payload.actorName,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        ids.push(labelId);
+        lastLabelId = labelId;
+      }
+
+      tx.set(counterRef, {
+        nextSeq: startSeq + validatedList.length,
+        lastLabelId,
+        updatedByName: defaultActor,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      return ids;
+    });
+
+    const nowIso = new Date().toISOString();
+    const createdItems = validatedList
+      .map((payload, idx) => ({
+        id: assignedIds[idx],
+        labelId: assignedIds[idx],
+        seqNumber: Number(assignedIds[idx].replace('LDM-', '')),
+        name: payload.name,
+        manufacturer: payload.manufacturer,
+        catalogNumber: payload.catalogNumber,
+        vendor: payload.vendor,
+        category: payload.category,
+        form: payload.form,
+        concentrationValue: payload.concentrationValue,
+        concentrationUnit: payload.concentrationUnit,
+        solvent: payload.solvent,
+        storageCondition: payload.storageCondition,
+        location: payload.location,
+        quantityAmount: payload.quantityAmount,
+        quantityUnit: payload.quantityUnit,
+        purchaseDate: payload.purchaseDate,
+        expiryDate: payload.expiryDate,
+        memo: payload.memo,
+        createdByName: payload.actorName,
+        createdAt: nowIso,
+        updatedByName: payload.actorName,
+        updatedAt: nowIso,
+      }))
+      .reverse();
+
+    broadcastChange('created', assignedIds[assignedIds.length - 1] || '');
+    res.status(201).json({ items: createdItems, count: createdItems.length });
+  } catch (err) {
+    console.error('POST /api/reagents/bulk error:', err);
+    res.status(500).json({ error: 'CSV 일괄 등록 중 오류가 발생했습니다.' });
   }
 });
 

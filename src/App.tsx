@@ -11,12 +11,14 @@ import {
   Search,
   ShoppingBag,
   Tag,
+  Upload,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import {
   adjustReagentQuantity,
   createReagent,
+  createReagentsBulk,
   deleteReagent,
   fetchP2pCatalog,
   fetchReagents,
@@ -44,6 +46,7 @@ import {
 } from './types';
 import { ReagentModal } from './components/ReagentModal';
 import { LabelModal } from './components/LabelModal';
+import { CsvImportModal } from './components/CsvImportModal';
 
 const ACTOR_NAME_STORAGE_KEY = 'ldm_stock_actor_name_v1';
 
@@ -76,6 +79,8 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingReagent, setEditingReagent] = useState<Reagent | null>(null);
   const [labelReagent, setLabelReagent] = useState<Reagent | null>(null);
+  const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [importingCsv, setImportingCsv] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyQtyId, setBusyQtyId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -243,6 +248,28 @@ export default function App() {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleBulkImport = async (inputs: ReagentFormInput[]) => {
+    setImportingCsv(true);
+    setDataError(null);
+    const effectiveActor = actorName.trim() || '랩원';
+    try {
+      const created = await createReagentsBulk(inputs, effectiveActor);
+      setCsvModalOpen(false);
+      await loadReagents(true);
+      showToast(
+        `${created.length}건의 시약이 자동 ID와 함께 일괄 등록되었습니다.`
+      );
+    } catch (err) {
+      setDataError(
+        err instanceof Error
+          ? err.message
+          : 'CSV 일괄 등록 중 오류가 발생했습니다.'
+      );
+    } finally {
+      setImportingCsv(false);
     }
   };
 
@@ -467,6 +494,16 @@ export default function App() {
               <ExternalLink size={12} />
             </a>
 
+            <button
+              type="button"
+              id="btn-import-csv"
+              className="btn btn-secondary"
+              onClick={() => setCsvModalOpen(true)}
+            >
+              <Upload size={15} />
+              CSV 업로드
+            </button>
+
             {reagents.length > 0 && (
               <button
                 type="button"
@@ -480,7 +517,7 @@ export default function App() {
                 }}
               >
                 <Download size={15} />
-                CSV
+                CSV 내보내기
               </button>
             )}
 
@@ -1039,6 +1076,10 @@ export default function App() {
         p2pCatalog={p2pCatalog}
         p2pLoading={p2pLoading}
         onRefreshP2p={() => void loadP2pCatalog(true)}
+        onOpenCsvImport={() => {
+          setModalOpen(false);
+          setCsvModalOpen(true);
+        }}
         onClose={() => setModalOpen(false)}
         onSave={handleSaveReagent}
         onDelete={handleDeleteReagent}
@@ -1048,6 +1089,13 @@ export default function App() {
         reagent={labelReagent}
         onClose={() => setLabelReagent(null)}
         onCopyId={handleCopyId}
+      />
+
+      <CsvImportModal
+        open={csvModalOpen}
+        importing={importingCsv}
+        onClose={() => setCsvModalOpen(false)}
+        onImport={handleBulkImport}
       />
 
       {toastMessage && (
