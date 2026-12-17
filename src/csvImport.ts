@@ -103,7 +103,18 @@ function normalizeHeaderKey(raw: string): string {
   return raw
     .replace(/^\uFEFF/, '')
     .toLowerCase()
-    .replace(/[\s·ㆍ._\-/()]+/g, '');
+    .replace(/[\r\n\s·ㆍ._\-/()]+/g, '');
+}
+
+function extractParenUnit(rawHeader: string): string {
+  const matches = Array.from(rawHeader.matchAll(/\(([^()]{1,18})\)/g));
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const unit = matches[i][1].trim();
+    if (/^(mM|µM|uM|nM|M|mg\/mL|µg\/mL|ng\/µL|U\/µL|X|%|mg|g|µg|ug|mL|ml|µL|uL|L|vial|ea|개|병)$/i.test(unit)) {
+      return unit;
+    }
+  }
+  return '';
 }
 
 type CanonicalField =
@@ -122,20 +133,28 @@ type CanonicalField =
   | 'quantityUnit'
   | 'purchaseDate'
   | 'expiryDate'
-  | 'memo';
+  | 'memo'
+  | 'targetReceptor'
+  | 'role'
+  | 'mw';
 
 const HEADER_ALIASES: Record<string, CanonicalField> = {
   시약명: 'name',
   품명: 'name',
   시약이름: 'name',
   제품명: 'name',
+  화합물: 'name',
+  화합물명: 'name',
+  리간드: 'name',
   item: 'name',
   name: 'name',
+  compound: 'name',
   reagent: 'name',
   reagentname: 'name',
 
   제조사: 'manufacturer',
   브랜드: 'manufacturer',
+  벤더: 'manufacturer',
   brand: 'manufacturer',
   manufacturer: 'manufacturer',
   company: 'manufacturer',
@@ -165,6 +184,10 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
 
   보관농도: 'concentrationValue',
   농도: 'concentrationValue',
+  master농도: 'concentrationValue',
+  master농도mm: 'concentrationValue',
+  stock농도: 'concentrationValue',
+  stock농도mm: 'concentrationValue',
   concentration: 'concentrationValue',
   concentrationvalue: 'concentrationValue',
   stockconcentration: 'concentrationValue',
@@ -172,6 +195,7 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   concentrationunit: 'concentrationUnit',
 
   용매: 'solvent',
+  용해용매: 'solvent',
   희석용매: 'solvent',
   용매희석용매: 'solvent',
   solvent: 'solvent',
@@ -190,6 +214,9 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   남은수량: 'quantityAmount',
   수량: 'quantityAmount',
   재고수량: 'quantityAmount',
+  보유파우더: 'quantityAmount',
+  보유파우더mg: 'quantityAmount',
+  보유량: 'quantityAmount',
   quantity: 'quantityAmount',
   quantityamount: 'quantityAmount',
   amount: 'quantityAmount',
@@ -217,14 +244,30 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   memo: 'memo',
   note: 'memo',
   notes: 'memo',
+
+  // Extra lab columns folded cleanly into memo / category inference
+  표적수용체: 'targetReceptor',
+  수용체: 'targetReceptor',
+  target: 'targetReceptor',
+  역할: 'role',
+  작용: 'role',
+  role: 'role',
+  mwgmolcoa: 'mw',
+  'mwgmol※coa': 'mw',
+  mw: 'mw',
 };
 
-function normalizeCategory(raw: string): {
-  value: ReagentCategory;
-  defaulted: boolean;
-} {
+function normalizeCategory(
+  raw: string,
+  roleHint = ''
+): { value: ReagentCategory | ''; defaulted: boolean } {
   const trimmed = raw.trim();
-  if (!trimmed) return { value: '기타', defaulted: false };
+  if (!trimmed) {
+    if (/작용제|길항제|역작용|agonist|antagonist|inhibitor|ligand/i.test(roleHint)) {
+      return { value: '처리용 화합물·리간드', defaulted: false };
+    }
+    return { value: '', defaulted: false };
+  }
   const exact = CATEGORIES.find((c) => c === trimmed);
   if (exact) return { value: exact, defaulted: false };
 
@@ -259,11 +302,11 @@ function normalizeCategory(raw: string): {
 }
 
 function normalizeForm(raw: string): {
-  value: ReagentForm;
+  value: ReagentForm | '';
   defaulted: boolean;
 } {
   const trimmed = raw.trim();
-  if (!trimmed) return { value: '기타', defaulted: false };
+  if (!trimmed) return { value: '', defaulted: false };
   const exact = FORMS.find((f) => f === trimmed);
   if (exact) return { value: exact, defaulted: false };
 
@@ -280,11 +323,11 @@ function normalizeForm(raw: string): {
 }
 
 function normalizeStorage(raw: string): {
-  value: StorageCondition;
+  value: StorageCondition | '';
   defaulted: boolean;
 } {
   const trimmed = raw.trim();
-  if (!trimmed) return { value: '기타', defaulted: false };
+  if (!trimmed) return { value: '', defaulted: false };
   const exact = STORAGE_CONDITIONS.find((s) => s === trimmed);
   if (exact) return { value: exact, defaulted: false };
 
@@ -329,29 +372,38 @@ function normalizeDate(raw: string): string {
 
 function splitValueAndUnit(
   rawVal: string,
-  rawUnit: string
+  rawUnit: string,
+  headerDefaultUnit = ''
 ): { value: string; unit: string } {
   const v = rawVal.trim();
   const u = rawUnit.trim();
-  if (u || !v) return { value: v, unit: u };
-  const m = v.match(/^([0-9]+(?:\.[0-9]+)?)\s*([^\d\s].*)$/);
+  if (!v) return { value: '', unit: u };
+  if (u) return { value: v, unit: u };
+  if (/^[0-9]+(?:\.[0-9]+)?$/.test(v)) {
+    return { value: v, unit: headerDefaultUnit };
+  }
+  const m = v.match(/^([0-9]+(?:\.[0-9]+)?)\s*([^\d\s.].*)$/);
   if (m) {
     return { value: m[1].trim(), unit: m[2].trim() };
   }
-  return { value: v, unit: '' };
+  return { value: v, unit: headerDefaultUnit };
 }
 
 function parseQuantityAndUnit(
   rawQty: string,
-  rawUnit: string
-): { amount: number; unit: string } {
+  rawUnit: string,
+  headerDefaultUnit = ''
+): { amount: number | null; unit: string } {
   const qStr = rawQty.trim();
   let unit = rawUnit.trim();
-  if (!qStr) return { amount: 1, unit: unit || '개' };
+  if (!qStr) return { amount: null, unit: '' };
 
   const numOnly = Number(qStr.replace(/,/g, ''));
   if (Number.isFinite(numOnly) && numOnly >= 0) {
-    return { amount: Math.round(numOnly * 1000) / 1000, unit };
+    return {
+      amount: Math.round(numOnly * 1000) / 1000,
+      unit: unit || headerDefaultUnit,
+    };
   }
 
   const m = qStr.replace(/,/g, '').match(/^([0-9]+(?:\.[0-9]+)?)\s*(.*)$/);
@@ -359,11 +411,14 @@ function parseQuantityAndUnit(
     const parsed = Number(m[1]);
     if (Number.isFinite(parsed) && parsed >= 0) {
       if (!unit && m[2]) unit = m[2].trim();
-      return { amount: Math.round(parsed * 1000) / 1000, unit };
+      return {
+        amount: Math.round(parsed * 1000) / 1000,
+        unit: unit || headerDefaultUnit,
+      };
     }
   }
 
-  return { amount: 1, unit: unit || '개' };
+  return { amount: null, unit: '' };
 }
 
 function detectHeaderRow(rawRows: string[][]): {
@@ -401,11 +456,15 @@ function parseMatrixRows(
   const { headerRowIdx, bestScore } = detectHeaderRow(rawRows);
   const headerCells = rawRows[headerRowIdx];
   const columnMap = new Map<number, CanonicalField>();
+  const headerUnits = new Map<CanonicalField, string>();
+
   headerCells.forEach((cell, idx) => {
     const key = normalizeHeaderKey(cell);
     const mapped = HEADER_ALIASES[key];
     if (mapped && !Array.from(columnMap.values()).includes(mapped)) {
       columnMap.set(idx, mapped);
+      const unit = extractParenUnit(cell);
+      if (unit) headerUnits.set(mapped, unit);
     }
   });
 
@@ -443,6 +502,12 @@ function parseMatrixRows(
       raw[field] = (cells[colIdx] ?? '').trim();
     });
 
+    const firstCell = (cells[0] ?? '').trim();
+    if (/^(범례|예시)\s*[:(]/i.test(firstCell)) {
+      skipped.push({ rowNumber, reason: '설명/범례 행 건너뜀' });
+      continue;
+    }
+
     const name = (raw.name ?? '').trim();
     if (!name) {
       skipped.push({ rowNumber, reason: '시약명이 비어 있어 건너뜀' });
@@ -450,7 +515,7 @@ function parseMatrixRows(
     }
 
     const warnings: string[] = [];
-    const cat = normalizeCategory(raw.category ?? '');
+    const cat = normalizeCategory(raw.category ?? '', raw.role ?? '');
     if (cat.defaulted && raw.category) {
       warnings.push(`분류 '${raw.category}' → '기타'로 변환됨`);
     }
@@ -467,11 +532,13 @@ function parseMatrixRows(
 
     const conc = splitValueAndUnit(
       raw.concentrationValue ?? '',
-      raw.concentrationUnit ?? ''
+      raw.concentrationUnit ?? '',
+      headerUnits.get('concentrationValue') ?? ''
     );
     const qty = parseQuantityAndUnit(
       raw.quantityAmount ?? '',
-      raw.quantityUnit ?? ''
+      raw.quantityUnit ?? '',
+      headerUnits.get('quantityAmount') ?? ''
     );
 
     const purchaseDate = normalizeDate(raw.purchaseDate ?? '');
@@ -483,6 +550,13 @@ function parseMatrixRows(
     if ((raw.expiryDate ?? '').trim() && !expiryDate) {
       warnings.push(`유효기간 '${raw.expiryDate}' 형식 미인식(비움)`);
     }
+
+    const memoParts: string[] = [];
+    if (raw.targetReceptor) memoParts.push(raw.targetReceptor);
+    if (raw.role) memoParts.push(raw.role);
+    if (raw.mw) memoParts.push(`MW ${raw.mw}`);
+    if (raw.memo) memoParts.push(raw.memo);
+    const combinedMemo = memoParts.join(' · ').slice(0, 300);
 
     parsedRows.push({
       rowNumber,
@@ -503,7 +577,7 @@ function parseMatrixRows(
         quantityUnit: qty.unit.slice(0, 30),
         purchaseDate,
         expiryDate,
-        memo: (raw.memo ?? '').slice(0, 300),
+        memo: combinedMemo,
       },
     });
   }
@@ -520,8 +594,6 @@ function parseMatrixRows(
 function excelCellToString(cell: unknown): string {
   if (cell === null || cell === undefined) return '';
   if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
-    // SheetJS parses Excel date serials into local/UTC dates with slight rounding;
-    // adding 12h avoids off-by-one-day timezone shifts across UTC/KST.
     const adjusted = new Date(cell.getTime() + 12 * 60 * 60 * 1000);
     const y = adjusted.getUTCFullYear();
     const m = String(adjusted.getUTCMonth() + 1).padStart(2, '0');
@@ -570,7 +642,6 @@ export async function parseSpreadsheetFile(
         ? preferredSheetName
         : sheetNames[0];
 
-    // If no sheet was explicitly chosen and multiple tabs exist, pick the tab with the strongest header match
     if (!preferredSheetName && sheetNames.length > 1) {
       let bestTabScore = -1;
       for (const name of sheetNames) {

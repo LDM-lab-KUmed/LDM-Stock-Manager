@@ -91,7 +91,12 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
         expiryDate: editingReagent.expiryDate,
         memo: editingReagent.memo,
       });
-      setQuantityText(String(editingReagent.quantityAmount));
+      setQuantityText(
+        editingReagent.quantityAmount === null ||
+          editingReagent.quantityAmount === undefined
+          ? ''
+          : String(editingReagent.quantityAmount)
+      );
     } else {
       setForm(DEFAULT_FORM);
       setQuantityText('1');
@@ -157,10 +162,14 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
       return;
     }
 
-    const parsedQty = Number(quantityText);
-    if (quantityText.trim() === '' || Number.isNaN(parsedQty) || parsedQty < 0) {
-      setValidationError('남은 수량은 0 이상의 숫자로 입력해 주세요.');
-      return;
+    let parsedQty: number | null = null;
+    if (quantityText.trim() !== '') {
+      const n = Number(quantityText);
+      if (Number.isNaN(n) || n < 0) {
+        setValidationError('남은 수량은 0 이상의 숫자로 입력해 주세요.');
+        return;
+      }
+      parsedQty = n;
     }
 
     setValidationError(null);
@@ -387,7 +396,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
 
               <div className="form-field">
                 <label className="form-label" htmlFor="field-category">
-                  분류 <span className="required-dot">*</span>
+                  분류
                 </label>
                 <select
                   id="field-category"
@@ -396,10 +405,11 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                   onChange={(e) =>
                     setForm({
                       ...form,
-                      category: e.target.value as ReagentCategory,
+                      category: e.target.value as ReagentCategory | '',
                     })
                   }
                 >
+                  <option value="">— (미선택)</option>
                   {CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -410,16 +420,20 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
 
               <div className="form-field">
                 <label className="form-label" htmlFor="field-form">
-                  형태 <span className="required-dot">*</span>
+                  형태
                 </label>
                 <select
                   id="field-form"
                   className="form-select"
                   value={form.form}
                   onChange={(e) =>
-                    setForm({ ...form, form: e.target.value as ReagentForm })
+                    setForm({
+                      ...form,
+                      form: e.target.value as ReagentForm | '',
+                    })
                   }
                 >
+                  <option value="">— (미선택)</option>
                   {FORMS.map((f) => (
                     <option key={f} value={f}>
                       {f}
@@ -489,7 +503,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
 
               <div className="form-field">
                 <label className="form-label" htmlFor="field-storage">
-                  보관조건 <span className="required-dot">*</span>
+                  보관조건
                 </label>
                 <select
                   id="field-storage"
@@ -498,10 +512,11 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                   onChange={(e) =>
                     setForm({
                       ...form,
-                      storageCondition: e.target.value as StorageCondition,
+                      storageCondition: e.target.value as StorageCondition | '',
                     })
                   }
                 >
+                  <option value="">— (미선택)</option>
                   {STORAGE_CONDITIONS.map((cond) => (
                     <option key={cond} value={cond}>
                       {cond}
@@ -529,7 +544,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
 
               <div className="form-field">
                 <label className="form-label" htmlFor="field-qty-amount">
-                  남은수량 <span className="required-dot">*</span>
+                  남은수량
                 </label>
                 <div className="inline-pair">
                   <input
@@ -538,8 +553,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                     type="number"
                     min="0"
                     step="any"
-                    required
-                    placeholder="수량"
+                    placeholder="수량 (선택)"
                     value={quantityText}
                     onChange={(e) => setQuantityText(e.target.value)}
                   />

@@ -107,9 +107,10 @@ function sanitizeDate(val) {
 }
 
 function sanitizeQuantity(val) {
+  if (val === null || val === undefined || val === '') return null;
   const n = Number(val);
-  if (!Number.isFinite(n) || n < 0) return null;
-  if (n > 1000000000) return null;
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  if (n > 1000000000) return undefined;
   return Math.round(n * 1000) / 1000;
 }
 
@@ -124,22 +125,22 @@ function validateReagentBody(body) {
   }
 
   const category = String(body.category ?? '').trim();
-  if (!CATEGORIES.has(category)) {
+  if (category && !CATEGORIES.has(category)) {
     return { error: '유효한 분류를 선택해 주세요.' };
   }
 
   const form = String(body.form ?? '').trim();
-  if (!FORMS.has(form)) {
+  if (form && !FORMS.has(form)) {
     return { error: '유효한 형태를 선택해 주세요.' };
   }
 
   const storageCondition = String(body.storageCondition ?? '').trim();
-  if (!STORAGE_CONDITIONS.has(storageCondition)) {
+  if (storageCondition && !STORAGE_CONDITIONS.has(storageCondition)) {
     return { error: '유효한 보관조건을 선택해 주세요.' };
   }
 
   const quantityAmount = sanitizeQuantity(body.quantityAmount);
-  if (quantityAmount === null) {
+  if (quantityAmount === undefined) {
     return { error: '남은 수량은 0 이상의 숫자로 입력해 주세요.' };
   }
 
@@ -190,6 +191,11 @@ function toIsoTimestamp(val) {
 
 function serializeReagent(docSnap) {
   const d = docSnap.data() || {};
+  const rawQty = d.quantityAmount;
+  const quantityAmount =
+    rawQty === null || rawQty === undefined || rawQty === ''
+      ? null
+      : Number(rawQty);
   return {
     id: docSnap.id,
     labelId: String(d.labelId ?? docSnap.id),
@@ -198,14 +204,14 @@ function serializeReagent(docSnap) {
     manufacturer: String(d.manufacturer ?? ''),
     catalogNumber: String(d.catalogNumber ?? ''),
     vendor: String(d.vendor ?? ''),
-    category: String(d.category ?? '기타'),
-    form: String(d.form ?? '기타'),
+    category: String(d.category ?? ''),
+    form: String(d.form ?? ''),
     concentrationValue: String(d.concentrationValue ?? ''),
     concentrationUnit: String(d.concentrationUnit ?? ''),
     solvent: String(d.solvent ?? ''),
-    storageCondition: String(d.storageCondition ?? '기타'),
+    storageCondition: String(d.storageCondition ?? ''),
     location: String(d.location ?? ''),
-    quantityAmount: Number(d.quantityAmount ?? 0),
+    quantityAmount: Number.isFinite(quantityAmount) ? quantityAmount : null,
     quantityUnit: String(d.quantityUnit ?? ''),
     purchaseDate: String(d.purchaseDate ?? ''),
     expiryDate: String(d.expiryDate ?? ''),

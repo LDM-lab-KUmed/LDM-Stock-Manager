@@ -314,8 +314,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                             )}
                           </td>
                           <td>
-                            <div>{row.input.category}</div>
-                            <div className="field-hint">{row.input.form}</div>
+                            <div>{row.input.category || '—'}</div>
+                            <div className="field-hint">
+                              {row.input.form || '—'}
+                            </div>
                           </td>
                           <td>
                             <div>
@@ -329,7 +331,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                             </div>
                           </td>
                           <td>
-                            <div>{row.input.storageCondition}</div>
+                            <div>{row.input.storageCondition || '—'}</div>
                             <div className="field-hint">
                               {row.input.location || '—'}
                             </div>

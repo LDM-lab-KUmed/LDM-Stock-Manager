@@ -337,7 +337,7 @@ export default function App() {
       if (exp.status === 'expired' || exp.status === 'expiring') {
         expiryAlert += 1;
       }
-      if (r.quantityAmount <= 0) {
+      if (r.quantityAmount !== null && r.quantityAmount <= 0) {
         lowStock += 1;
       }
     }
@@ -369,7 +369,7 @@ export default function App() {
         const exp = getExpiryInfo(r.expiryDate);
         if (exp.status !== 'expired' && exp.status !== 'expiring') return false;
       } else if (quickStatus === 'lowStock') {
-        if (r.quantityAmount > 0) return false;
+        if (r.quantityAmount === null || r.quantityAmount > 0) return false;
       }
 
       if (tokens.length > 0) {
@@ -414,8 +414,11 @@ export default function App() {
           const dbVal = b.expiryDate || '9999-12-31';
           return da.localeCompare(dbVal);
         }
-        case 'quantityAsc':
-          return a.quantityAmount - b.quantityAmount;
+        case 'quantityAsc': {
+          const qa = a.quantityAmount ?? Number.MAX_SAFE_INTEGER;
+          const qb = b.quantityAmount ?? Number.MAX_SAFE_INTEGER;
+          return qa - qb;
+        }
         case 'newest':
         default:
           return b.seqNumber - a.seqNumber;
@@ -766,7 +769,8 @@ export default function App() {
                 <tbody>
                   {filteredReagents.map((item) => {
                     const exp = getExpiryInfo(item.expiryDate);
-                    const isDepleted = item.quantityAmount <= 0;
+                    const isDepleted =
+                      item.quantityAmount !== null && item.quantityAmount <= 0;
                     const brandCat = formatBrandCatalog(
                       item.manufacturer,
                       item.catalogNumber
@@ -804,10 +808,16 @@ export default function App() {
                         </td>
 
                         <td>
-                          <span className="category-tag">{item.category}</span>
+                          {item.category ? (
+                            <span className="category-tag">
+                              {item.category}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
                         </td>
 
-                        <td className="form-text">{item.form}</td>
+                        <td className="form-text">{item.form || '—'}</td>
 
                         <td className="mono-num">
                           {formatConcentration(
@@ -819,11 +829,15 @@ export default function App() {
                         <td>{item.solvent || '—'}</td>
 
                         <td>
-                          <span
-                            className={`temp-badge ${getStorageBadgeClass(item.storageCondition)}`}
-                          >
-                            {item.storageCondition}
-                          </span>
+                          {item.storageCondition ? (
+                            <span
+                              className={`temp-badge ${getStorageBadgeClass(item.storageCondition)}`}
+                            >
+                              {item.storageCondition}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
                         </td>
 
                         <td className="location-cell">
@@ -838,6 +852,7 @@ export default function App() {
                               aria-label="수량 1 감소"
                               disabled={
                                 busyQtyId === item.id ||
+                                item.quantityAmount === null ||
                                 item.quantityAmount <= 0
                               }
                               onClick={() => handleQuickQty(item, -1)}
@@ -933,7 +948,8 @@ export default function App() {
           {!loadingList &&
             filteredReagents.map((item) => {
               const exp = getExpiryInfo(item.expiryDate);
-              const isDepleted = item.quantityAmount <= 0;
+              const isDepleted =
+                item.quantityAmount !== null && item.quantityAmount <= 0;
               const brandCat = formatBrandCatalog(
                 item.manufacturer,
                 item.catalogNumber
@@ -960,18 +976,21 @@ export default function App() {
                         <div className="reagent-brand-sub">{brandCat}</div>
                       )}
                     </div>
-                    <span
-                      className={`temp-badge ${getStorageBadgeClass(item.storageCondition)}`}
-                    >
-                      {item.storageCondition}
-                    </span>
+                    {item.storageCondition && (
+                      <span
+                        className={`temp-badge ${getStorageBadgeClass(item.storageCondition)}`}
+                      >
+                        {item.storageCondition}
+                      </span>
+                    )}
                   </div>
 
                   <div className="mobile-card-grid">
                     <div>
                       <span className="mobile-field-label">분류 · 형태</span>
                       <span>
-                        {item.category} · {item.form}
+                        {[item.category, item.form].filter(Boolean).join(' · ') ||
+                          '—'}
                       </span>
                     </div>
                     <div>
@@ -1023,7 +1042,9 @@ export default function App() {
                         type="button"
                         className="qty-step-btn"
                         disabled={
-                          busyQtyId === item.id || item.quantityAmount <= 0
+                          busyQtyId === item.id ||
+                          item.quantityAmount === null ||
+                          item.quantityAmount <= 0
                         }
                         onClick={() => handleQuickQty(item, -1)}
                       >

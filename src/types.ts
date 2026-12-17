@@ -89,14 +89,14 @@ export interface Reagent {
   manufacturer: string;
   catalogNumber: string;
   vendor: string;
-  category: ReagentCategory;
-  form: ReagentForm;
+  category: ReagentCategory | '';
+  form: ReagentForm | '';
   concentrationValue: string;
   concentrationUnit: string;
   solvent: string;
-  storageCondition: StorageCondition;
+  storageCondition: StorageCondition | '';
   location: string;
-  quantityAmount: number;
+  quantityAmount: number | null;
   quantityUnit: string;
   purchaseDate: string;
   expiryDate: string;
@@ -112,14 +112,14 @@ export interface ReagentFormInput {
   manufacturer: string;
   catalogNumber: string;
   vendor: string;
-  category: ReagentCategory;
-  form: ReagentForm;
+  category: ReagentCategory | '';
+  form: ReagentForm | '';
   concentrationValue: string;
   concentrationUnit: string;
   solvent: string;
-  storageCondition: StorageCondition;
+  storageCondition: StorageCondition | '';
   location: string;
-  quantityAmount: number;
+  quantityAmount: number | null;
   quantityUnit: string;
   purchaseDate: string;
   expiryDate: string;
@@ -163,7 +163,11 @@ export function formatConcentration(value: string, unit: string): string {
   return `${v} ${u}`;
 }
 
-export function formatQuantity(amount: number, unit: string): string {
+export function formatQuantity(
+  amount: number | null,
+  unit: string
+): string {
+  if (amount === null || amount === undefined) return '—';
   const numStr = Number.isInteger(amount)
     ? String(amount)
     : Number(amount.toFixed(3)).toString();
@@ -208,7 +212,7 @@ export function getExpiryInfo(expiryDate: string): ExpiryInfo {
   return { status: 'ok', daysLeft, badgeText: '정상' };
 }
 
-export function getStorageBadgeClass(condition: StorageCondition): string {
+export function getStorageBadgeClass(condition: StorageCondition | ''): string {
   switch (condition) {
     case '실온':
       return 'badge-temp-rt';
@@ -260,8 +264,8 @@ export function exportReagentsToCsv(reagents: Reagent[]): void {
     '최근수정일시',
   ];
 
-  const escapeCell = (val: string | number): string => {
-    const str = String(val ?? '');
+  const escapeCell = (val: string | number | null): string => {
+    const str = val === null || val === undefined ? '' : String(val);
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

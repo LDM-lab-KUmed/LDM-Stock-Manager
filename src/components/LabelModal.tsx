@@ -71,14 +71,16 @@ export const LabelModal: React.FC<LabelModalProps> = ({
           <div className="label-preview-box printable-label-area">
             <div className="label-preview-top">
               <span className="label-preview-id">{reagent.labelId}</span>
-              <span className="label-preview-temp">
-                {reagent.storageCondition}
-              </span>
+              {reagent.storageCondition && (
+                <span className="label-preview-temp">
+                  {reagent.storageCondition}
+                </span>
+              )}
             </div>
             <div className="label-preview-name">{reagent.name}</div>
             {brandCat && <div className="label-preview-brand">{brandCat}</div>}
             <div className="label-preview-meta">
-              <span>분류: {reagent.category}</span>
+              {reagent.category && <span>분류: {reagent.category}</span>}
               {conc !== '—' && <span>농도: {conc}</span>}
               {reagent.solvent && <span>용매: {reagent.solvent}</span>}
               {reagent.location && <span>위치: {reagent.location}</span>}
