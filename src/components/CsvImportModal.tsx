@@ -8,9 +8,9 @@ import {
   X,
 } from 'lucide-react';
 import {
-  decodeCsvFile,
   downloadCsvTemplate,
-  parseReagentsCsv,
+  downloadExcelTemplate,
+  parseSpreadsheetFile,
   type ParsedCsvRow,
 } from '../csvImport';
 import {
@@ -33,8 +33,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   onClose,
   onImport,
 }) => {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState<string>('');
-  const [encoding, setEncoding] = useState<string>('');
+  const [sourceLabel, setSourceLabel] = useState<string>('');
+  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  const [selectedSheet, setSelectedSheet] = useState<string | null>(null);
   const [rows, setRows] = useState<ParsedCsvRow[]>([]);
   const [skippedCount, setSkippedCount] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -44,8 +47,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setSelectedFile(null);
     setFileName('');
-    setEncoding('');
+    setSourceLabel('');
+    setSheetNames([]);
+    setSelectedSheet(null);
     setRows([]);
     setSkippedCount(0);
     setErrorMsg(null);
@@ -63,37 +69,50 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   if (!open) return null;
 
-  const handleFile = async (file: File) => {
+  const parseFile = async (file: File, preferredSheet?: string) => {
     setErrorMsg(null);
-    if (!/\.csv$/i.test(file.name) && file.type && !file.type.includes('csv') && !file.type.includes('text')) {
-      setErrorMsg('CSV (.csv) 파일만 업로드할 수 있습니다. 엑셀 파일은 "CSV(쉼표로 분리)"로 저장 후 올려주세요.');
+    if (!/\.(xlsx|xls|xlsm|ods|csv)$/i.test(file.name)) {
+      setErrorMsg(
+        '엑셀(.xlsx, .xls) 또는 CSV(.csv) 파일만 업로드할 수 있습니다.'
+      );
       return;
     }
 
     try {
-      const decoded = await decodeCsvFile(file);
-      const parsed = parseReagentsCsv(decoded.text, decoded.encoding);
+      const parsed = await parseSpreadsheetFile(file, preferredSheet);
+      setSelectedFile(file);
       setFileName(file.name);
-      setEncoding(parsed.detectedEncoding);
+      setSourceLabel(parsed.sourceLabel);
+      setSheetNames(parsed.sheetNames);
+      setSelectedSheet(parsed.selectedSheet);
       setRows(parsed.rows);
       setSkippedCount(parsed.skipped.length);
 
       if (parsed.rows.length === 0) {
         setErrorMsg(
-          '등록할 수 있는 시약 행을 찾지 못했습니다. "시약명" 열이 포함되어 있는지 확인해 주세요.'
+          parsed.sheetNames.length > 1
+            ? '선택된 시트에서 시약 데이터를 찾지 못했습니다. 위에서 다른 시트 탭을 선택해 보세요.'
+            : '등록할 수 있는 시약 행을 찾지 못했습니다. "시약명" 열이 포함되어 있는지 확인해 주세요.'
         );
       }
     } catch {
-      setErrorMsg('CSV 파일을 읽는 중 오류가 발생했습니다.');
+      setErrorMsg(
+        '파일을 읽는 중 오류가 발생했습니다. 암호가 걸려 있거나 손상된 엑셀 파일이 아닌지 확인해 주세요.'
+      );
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      void handleFile(file);
+      void parseFile(file);
     }
     e.target.value = '';
+  };
+
+  const handleSheetChange = (nextSheet: string) => {
+    if (!selectedFile) return;
+    void parseFile(selectedFile, nextSheet);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -101,7 +120,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      void handleFile(file);
+      void parseFile(file);
     }
   };
 
@@ -130,10 +149,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         <div className="modal-header">
           <div>
             <h2 id="csv-modal-title" className="modal-title">
-              CSV 파일로 시약 일괄 등록
+              엑셀 · CSV 파일로 시약 일괄 등록
             </h2>
             <p className="modal-subtitle">
-              엑셀이나 Google 시트에서 내보낸 CSV를 올리면 ID(LDM-XXXX)가 순서대로 자동 발급됩니다.
+              엑셀(.xlsx, .xls) 또는 CSV 파일을 올리면 ID(LDM-XXXX)가 순서대로 자동 발급됩니다.
             </p>
           </div>
           <button
@@ -150,16 +169,26 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         <div className="modal-body">
           <div className="csv-toolbar">
             <span className="csv-hint-text">
-              한글 엑셀 CSV(EUC-KR / UTF-8) 모두 자동 인식 · 시약명 열만 있어도 등록 가능
+              .xlsx / .xls / .csv 모두 지원 · 한글 인코딩 및 엑셀 날짜 자동 인식
             </span>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={downloadCsvTemplate}
-            >
-              <Download size={13} />
-              예시 CSV 양식 다운로드
-            </button>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={downloadExcelTemplate}
+              >
+                <Download size={13} />
+                엑셀 양식 (.xlsx)
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={downloadCsvTemplate}
+              >
+                <Download size={13} />
+                CSV 양식
+              </button>
+            </div>
           </div>
 
           <div
@@ -184,7 +213,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               ref={fileInputRef}
               id="input-csv-file"
               type="file"
-              accept=".csv,text/csv"
+              accept=".xlsx,.xls,.xlsm,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
               style={{ display: 'none' }}
               onChange={handleFileChange}
             />
@@ -193,13 +222,38 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             </div>
             <div className="csv-drop-title">
               {fileName
-                ? `${fileName} (${encoding})`
-                : 'CSV 파일을 여기로 끌어다 놓거나 클릭해 선택하세요'}
+                ? `${fileName} (${sourceLabel})`
+                : '엑셀(.xlsx, .xls) 또는 CSV 파일을 여기로 끌어다 놓거나 클릭하세요'}
             </div>
             <div className="csv-drop-sub">
               지원 헤더: 시약명, 제조사, Cat. No., 분류, 형태, 보관농도, 농도단위, 용매, 보관조건, 실제위치, 남은수량, 수량단위, 구매일, 유효기간, 메모
             </div>
           </div>
+
+          {sheetNames.length > 1 && (
+            <div className="csv-toolbar">
+              <label
+                htmlFor="select-excel-sheet"
+                className="form-label"
+                style={{ margin: 0 }}
+              >
+                불러올 엑셀 시트 탭 선택:
+              </label>
+              <select
+                id="select-excel-sheet"
+                className="filter-select"
+                style={{ height: 32 }}
+                value={selectedSheet || sheetNames[0]}
+                onChange={(e) => handleSheetChange(e.target.value)}
+              >
+                {sheetNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="alert-banner" role="alert">
@@ -212,6 +266,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               <div className="csv-preview-summary">
                 <span>
                   등록 예정 <strong>{rows.length}건</strong>
+                  {selectedSheet && ` (${selectedSheet} 시트)`}
                   {skippedCount > 0 && ` · 빈 행 ${skippedCount}건 제외`}
                 </span>
                 {totalWarnings > 0 && (
@@ -345,7 +400,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                 ? '등록 중...'
                 : rows.length > 0
                   ? `${rows.length}건 일괄 등록 (ID 자동 발급)`
-                  : 'CSV 파일을 선택하세요'}
+                  : '엑셀 또는 CSV 파일을 선택하세요'}
             </button>
           </div>
         </div>

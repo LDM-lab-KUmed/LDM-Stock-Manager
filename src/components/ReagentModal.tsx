@@ -220,7 +220,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                     className="btn btn-secondary btn-sm"
                     onClick={onOpenCsvImport}
                   >
-                    CSV로 여러 개 한 번에 등록
+                    엑셀·CSV로 여러 개 한 번에 등록
                   </button>
                 )}
               </div>

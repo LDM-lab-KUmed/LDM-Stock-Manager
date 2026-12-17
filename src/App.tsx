@@ -501,7 +501,7 @@ export default function App() {
               onClick={() => setCsvModalOpen(true)}
             >
               <Upload size={15} />
-              CSV 업로드
+              엑셀·CSV 업로드
             </button>
 
             {reagents.length > 0 && (

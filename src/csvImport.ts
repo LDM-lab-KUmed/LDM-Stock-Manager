@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import {
   CATEGORIES,
   FORMS,
@@ -14,10 +15,12 @@ export interface ParsedCsvRow {
   warnings: string[];
 }
 
-export interface CsvParseResult {
+export interface SpreadsheetParseResult {
   rows: ParsedCsvRow[];
   skipped: { rowNumber: number; reason: string }[];
-  detectedEncoding: 'UTF-8' | 'EUC-KR';
+  sourceLabel: string;
+  sheetNames: string[];
+  selectedSheet: string | null;
 }
 
 export async function decodeCsvFile(
@@ -26,7 +29,6 @@ export async function decodeCsvFile(
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
 
-  // Strip UTF-8 BOM if present
   const hasUtf8Bom =
     bytes.length >= 3 &&
     bytes[0] === 0xef &&
@@ -123,7 +125,6 @@ type CanonicalField =
   | 'memo';
 
 const HEADER_ALIASES: Record<string, CanonicalField> = {
-  // 시약명
   시약명: 'name',
   품명: 'name',
   시약이름: 'name',
@@ -133,14 +134,12 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   reagent: 'name',
   reagentname: 'name',
 
-  // 제조사
   제조사: 'manufacturer',
   브랜드: 'manufacturer',
   brand: 'manufacturer',
   manufacturer: 'manufacturer',
   company: 'manufacturer',
 
-  // Cat. No.
   catno: 'catalogNumber',
   cat: 'catalogNumber',
   catalogno: 'catalogNumber',
@@ -150,24 +149,20 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   카탈로그번호: 'catalogNumber',
   카탈로그: 'catalogNumber',
 
-  // 공급업체
   공급업체: 'vendor',
   구매처: 'vendor',
   업체: 'vendor',
   vendor: 'vendor',
   supplier: 'vendor',
 
-  // 분류
   분류: 'category',
   카테고리: 'category',
   category: 'category',
 
-  // 형태
   형태: 'form',
   성상: 'form',
   form: 'form',
 
-  // 보관농도 & 단위
   보관농도: 'concentrationValue',
   농도: 'concentrationValue',
   concentration: 'concentrationValue',
@@ -176,26 +171,22 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   농도단위: 'concentrationUnit',
   concentrationunit: 'concentrationUnit',
 
-  // 용매
   용매: 'solvent',
   희석용매: 'solvent',
   용매희석용매: 'solvent',
   solvent: 'solvent',
 
-  // 보관조건
   보관조건: 'storageCondition',
   보관온도: 'storageCondition',
   온도: 'storageCondition',
   storage: 'storageCondition',
   storagecondition: 'storageCondition',
 
-  // 실제위치
   실제위치: 'location',
   위치: 'location',
   보관위치: 'location',
   location: 'location',
 
-  // 남은수량 & 단위
   남은수량: 'quantityAmount',
   수량: 'quantityAmount',
   재고수량: 'quantityAmount',
@@ -207,7 +198,6 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   quantityunit: 'quantityUnit',
   unit: 'quantityUnit',
 
-  // 날짜
   구매일: 'purchaseDate',
   구입일: 'purchaseDate',
   주문일: 'purchaseDate',
@@ -220,7 +210,6 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   expirydate: 'expiryDate',
   expirationdate: 'expiryDate',
 
-  // 메모
   메모: 'memo',
   비고: 'memo',
   용도메모: 'memo',
@@ -230,7 +219,10 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   notes: 'memo',
 };
 
-function normalizeCategory(raw: string): { value: ReagentCategory; defaulted: boolean } {
+function normalizeCategory(raw: string): {
+  value: ReagentCategory;
+  defaulted: boolean;
+} {
   const trimmed = raw.trim();
   if (!trimmed) return { value: '기타', defaulted: false };
   const exact = CATEGORIES.find((c) => c === trimmed);
@@ -266,21 +258,31 @@ function normalizeCategory(raw: string): { value: ReagentCategory; defaulted: bo
   return { value: '기타', defaulted: true };
 }
 
-function normalizeForm(raw: string): { value: ReagentForm; defaulted: boolean } {
+function normalizeForm(raw: string): {
+  value: ReagentForm;
+  defaulted: boolean;
+} {
   const trimmed = raw.trim();
   if (!trimmed) return { value: '기타', defaulted: false };
   const exact = FORMS.find((f) => f === trimmed);
   if (exact) return { value: exact, defaulted: false };
 
-  if (/분말|파우더|powder|solid|고체/i.test(trimmed)) return { value: '분말', defaulted: false };
-  if (/원액|스톡|stock|liquid|액체/i.test(trimmed)) return { value: '원액', defaulted: false };
-  if (/희석|작업|working|dilut/i.test(trimmed)) return { value: '작업용 희석액', defaulted: false };
-  if (/ready|rtu|즉시/i.test(trimmed)) return { value: 'Ready-to-use', defaulted: false };
+  if (/분말|파우더|powder|solid|고체/i.test(trimmed))
+    return { value: '분말', defaulted: false };
+  if (/원액|스톡|stock|liquid|액체/i.test(trimmed))
+    return { value: '원액', defaulted: false };
+  if (/희석|작업|working|dilut/i.test(trimmed))
+    return { value: '작업용 희석액', defaulted: false };
+  if (/ready|rtu|즉시/i.test(trimmed))
+    return { value: 'Ready-to-use', defaulted: false };
   if (/키트|kit/i.test(trimmed)) return { value: '키트', defaulted: false };
   return { value: '기타', defaulted: true };
 }
 
-function normalizeStorage(raw: string): { value: StorageCondition; defaulted: boolean } {
+function normalizeStorage(raw: string): {
+  value: StorageCondition;
+  defaulted: boolean;
+} {
   const trimmed = raw.trim();
   if (!trimmed) return { value: '기타', defaulted: false };
   const exact = STORAGE_CONDITIONS.find((s) => s === trimmed);
@@ -290,9 +292,12 @@ function normalizeStorage(raw: string): { value: StorageCondition; defaulted: bo
   if (/^(실온|상온|rt|roomtemp|roomtemperature|25°?c?)$/i.test(normalized)) {
     return { value: '실온', defaulted: false };
   }
-  if (/^2[-~]8[°℃]?c?$/i.test(normalized)) return { value: '2–8°C', defaulted: false };
-  if (/^4[°℃]?c?$|^냉장$/i.test(normalized)) return { value: '4°C', defaulted: false };
-  if (/^-20[°℃]?c?$|^냉동$/i.test(normalized)) return { value: '−20°C', defaulted: false };
+  if (/^2[-~]8[°℃]?c?$/i.test(normalized))
+    return { value: '2–8°C', defaulted: false };
+  if (/^4[°℃]?c?$|^냉장$/i.test(normalized))
+    return { value: '4°C', defaulted: false };
+  if (/^-20[°℃]?c?$|^냉동$/i.test(normalized))
+    return { value: '−20°C', defaulted: false };
   if (/^-80[°℃]?c?$|^초저온|deepfreezer/i.test(normalized)) {
     return { value: '−80°C', defaulted: false };
   }
@@ -307,8 +312,10 @@ function normalizeDate(raw: string): string {
   const str = raw.trim();
   if (!str) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-  if (/^\d{8}$/.test(str)) return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)}`;
-  if (/^\d{6}$/.test(str)) return `20${str.slice(0, 2)}-${str.slice(2, 4)}-${str.slice(4, 6)}`;
+  if (/^\d{8}$/.test(str))
+    return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)}`;
+  if (/^\d{6}$/.test(str))
+    return `20${str.slice(0, 2)}-${str.slice(2, 4)}-${str.slice(4, 6)}`;
   const m = str.match(/^(\d{4})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})/);
   if (m) {
     return `${m[1]}-${String(Number(m[2])).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`;
@@ -320,7 +327,10 @@ function normalizeDate(raw: string): string {
   return '';
 }
 
-function splitValueAndUnit(rawVal: string, rawUnit: string): { value: string; unit: string } {
+function splitValueAndUnit(
+  rawVal: string,
+  rawUnit: string
+): { value: string; unit: string } {
   const v = rawVal.trim();
   const u = rawUnit.trim();
   if (u || !v) return { value: v, unit: u };
@@ -331,7 +341,10 @@ function splitValueAndUnit(rawVal: string, rawUnit: string): { value: string; un
   return { value: v, unit: '' };
 }
 
-function parseQuantityAndUnit(rawQty: string, rawUnit: string): { amount: number; unit: string } {
+function parseQuantityAndUnit(
+  rawQty: string,
+  rawUnit: string
+): { amount: number; unit: string } {
   const qStr = rawQty.trim();
   let unit = rawUnit.trim();
   if (!qStr) return { amount: 1, unit: unit || '개' };
@@ -353,19 +366,13 @@ function parseQuantityAndUnit(rawQty: string, rawUnit: string): { amount: number
   return { amount: 1, unit: unit || '개' };
 }
 
-export function parseReagentsCsv(
-  text: string,
-  detectedEncoding: 'UTF-8' | 'EUC-KR'
-): CsvParseResult {
-  const rawRows = parseRawCsv(text).filter((r) => r.some((cell) => cell !== ''));
-  if (rawRows.length === 0) {
-    return { rows: [], skipped: [], detectedEncoding };
-  }
-
-  // Locate header row within first 6 rows (supports sheets with title banner rows like LDM_LAB_시약대장)
+function detectHeaderRow(rawRows: string[][]): {
+  headerRowIdx: number;
+  bestScore: number;
+} {
   let headerRowIdx = 0;
   let bestScore = -1;
-  const maxScan = Math.min(6, rawRows.length);
+  const maxScan = Math.min(8, rawRows.length);
   for (let i = 0; i < maxScan; i++) {
     let score = 0;
     for (const cell of rawRows[i]) {
@@ -377,7 +384,21 @@ export function parseReagentsCsv(
       headerRowIdx = i;
     }
   }
+  return { headerRowIdx, bestScore };
+}
 
+function parseMatrixRows(
+  matrix: string[][],
+  sourceLabel: string,
+  sheetNames: string[] = [],
+  selectedSheet: string | null = null
+): SpreadsheetParseResult {
+  const rawRows = matrix.filter((r) => r.some((cell) => cell !== ''));
+  if (rawRows.length === 0) {
+    return { rows: [], skipped: [], sourceLabel, sheetNames, selectedSheet };
+  }
+
+  const { headerRowIdx, bestScore } = detectHeaderRow(rawRows);
   const headerCells = rawRows[headerRowIdx];
   const columnMap = new Map<number, CanonicalField>();
   headerCells.forEach((cell, idx) => {
@@ -388,7 +409,6 @@ export function parseReagentsCsv(
     }
   });
 
-  // Fallback positional mapping if no recognizable header was found
   const hasRecognizableHeader = bestScore >= 1;
   if (!hasRecognizableHeader) {
     const fallbackOrder: CanonicalField[] = [
@@ -488,71 +508,183 @@ export function parseReagentsCsv(
     });
   }
 
-  return { rows: parsedRows, skipped, detectedEncoding };
+  return {
+    rows: parsedRows,
+    skipped,
+    sourceLabel,
+    sheetNames,
+    selectedSheet,
+  };
+}
+
+function excelCellToString(cell: unknown): string {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+    // SheetJS parses Excel date serials into local/UTC dates with slight rounding;
+    // adding 12h avoids off-by-one-day timezone shifts across UTC/KST.
+    const adjusted = new Date(cell.getTime() + 12 * 60 * 60 * 1000);
+    const y = adjusted.getUTCFullYear();
+    const m = String(adjusted.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(adjusted.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return String(cell).trim();
+}
+
+function sheetToStringMatrix(ws: XLSX.WorkSheet): string[][] {
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+    header: 1,
+    raw: true,
+    defval: '',
+    blankrows: false,
+  });
+  return aoa.map((row) =>
+    Array.isArray(row) ? row.map(excelCellToString) : []
+  );
+}
+
+export function isExcelFileName(fileName: string): boolean {
+  return /\.(xlsx|xls|xlsm|ods)$/i.test(fileName);
+}
+
+export async function parseSpreadsheetFile(
+  file: File,
+  preferredSheetName?: string
+): Promise<SpreadsheetParseResult> {
+  if (isExcelFileName(file.name)) {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+    const sheetNames = workbook.SheetNames || [];
+    if (sheetNames.length === 0) {
+      return {
+        rows: [],
+        skipped: [],
+        sourceLabel: 'Excel',
+        sheetNames: [],
+        selectedSheet: null,
+      };
+    }
+
+    let chosenSheet =
+      preferredSheetName && sheetNames.includes(preferredSheetName)
+        ? preferredSheetName
+        : sheetNames[0];
+
+    // If no sheet was explicitly chosen and multiple tabs exist, pick the tab with the strongest header match
+    if (!preferredSheetName && sheetNames.length > 1) {
+      let bestTabScore = -1;
+      for (const name of sheetNames) {
+        const ws = workbook.Sheets[name];
+        if (!ws) continue;
+        const matrix = sheetToStringMatrix(ws);
+        const { bestScore } = detectHeaderRow(matrix);
+        const bonus = /시약|stock|reagent|inventory/i.test(name) ? 2 : 0;
+        if (bestScore + bonus > bestTabScore) {
+          bestTabScore = bestScore + bonus;
+          chosenSheet = name;
+        }
+      }
+    }
+
+    const ws = workbook.Sheets[chosenSheet];
+    const matrix = ws ? sheetToStringMatrix(ws) : [];
+    const ext = file.name.split('.').pop()?.toUpperCase() || 'EXCEL';
+    return parseMatrixRows(matrix, ext, sheetNames, chosenSheet);
+  }
+
+  const decoded = await decodeCsvFile(file);
+  const matrix = parseRawCsv(decoded.text);
+  return parseMatrixRows(matrix, `CSV · ${decoded.encoding}`, [], null);
+}
+
+const TEMPLATE_HEADERS = [
+  '시약명',
+  '제조사',
+  'Cat. No.',
+  '분류',
+  '형태',
+  '보관농도',
+  '농도단위',
+  '용매·희석용매',
+  '보관조건',
+  '실제위치',
+  '남은수량',
+  '수량단위',
+  '구매일',
+  '유효기간',
+  '메모',
+];
+
+const TEMPLATE_EXAMPLES = [
+  [
+    'Trypsin-EDTA (0.25%)',
+    'Gibco',
+    '25200-056',
+    '세포배양·처리 시약',
+    'Ready-to-use',
+    '0.25',
+    '%',
+    'DPBS',
+    '−20°C',
+    '-20°C 냉동고 2단 Box A',
+    5,
+    '병',
+    '2026-12-01',
+    '2027-12-01',
+    '분주 보관 (10 mL aliquots)',
+  ],
+  [
+    'DAPI',
+    'Thermo',
+    'D1306',
+    '검출·정량 시약',
+    '원액',
+    '10',
+    'mg/mL',
+    'DW (멸균수)',
+    '−20°C',
+    '-20°C Rack 1-B',
+    2,
+    'vial',
+    '2026-11-15',
+    '',
+    '차광 보관',
+  ],
+];
+
+export function downloadExcelTemplate(): void {
+  const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...TEMPLATE_EXAMPLES]);
+  ws['!cols'] = [
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 20 },
+    { wch: 14 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 14 },
+    { wch: 10 },
+    { wch: 24 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 26 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '시약대장');
+  XLSX.writeFile(wb, 'LDM_LAB_시약등록_양식.xlsx');
 }
 
 export function downloadCsvTemplate(): void {
-  const headers = [
-    '시약명',
-    '제조사',
-    'Cat. No.',
-    '분류',
-    '형태',
-    '보관농도',
-    '농도단위',
-    '용매·희석용매',
-    '보관조건',
-    '실제위치',
-    '남은수량',
-    '수량단위',
-    '구매일',
-    '유효기간',
-    '메모',
-  ];
-
-  const examples = [
-    [
-      'Trypsin-EDTA (0.25%)',
-      'Gibco',
-      '25200-056',
-      '세포배양·처리 시약',
-      'Ready-to-use',
-      '0.25',
-      '%',
-      'DPBS',
-      '−20°C',
-      '-20°C 냉동고 2단 Box A',
-      '5',
-      '병',
-      '2026-12-01',
-      '2027-12-01',
-      '분주 보관 (10 mL aliquots)',
-    ],
-    [
-      'DAPI',
-      'Thermo',
-      'D1306',
-      '검출·정량 시약',
-      '원액',
-      '10',
-      'mg/mL',
-      'DW (멸균수)',
-      '−20°C',
-      '-20°C Rack 1-B',
-      '2',
-      'vial',
-      '2026-11-15',
-      '',
-      '차광 보관',
-    ],
-  ];
-
-  const escape = (val: string) =>
-    /[",\n\r]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
+  const escape = (val: string | number) => {
+    const str = String(val);
+    return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
 
   const content =
     '\uFEFF' +
-    [headers, ...examples]
+    [TEMPLATE_HEADERS, ...TEMPLATE_EXAMPLES]
       .map((row) => row.map(escape).join(','))
       .join('\r\n');
 
