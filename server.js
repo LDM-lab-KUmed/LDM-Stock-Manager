@@ -372,9 +372,34 @@ const distDir = path.join(__dirname, 'dist');
 app.disable('x-powered-by');
 app.use(express.json({ limit: '100kb' }));
 
-app.use((_req, res, next) => {
+const ALLOWED_ORIGINS = new Set([
+  'https://ldm-lab-kumed.github.io',
+  'https://ldm-stock-manager-128056626645.us-east1.run.app',
+  'https://ldm-stock-manager-4mydgauyha-ue.a.run.app',
+  'http://localhost:5173',
+  'http://localhost:8080',
+]);
+
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader(
+      'Access-Control-Allow-Methods',
+      'GET, POST, PUT, PATCH, DELETE, OPTIONS'
+    );
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
   next();
 });
 

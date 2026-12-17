@@ -1,5 +1,24 @@
 import type { P2pCatalogItem, Reagent, ReagentFormInput } from './types';
 
+const CLOUD_RUN_API_ORIGIN =
+  'https://ldm-stock-manager-128056626645.us-east1.run.app';
+
+export function getApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('github.io')
+  ) {
+    return CLOUD_RUN_API_ORIGIN;
+  }
+  return '';
+}
+
+function apiUrl(path: string): string {
+  return `${getApiBaseUrl()}${path}`;
+}
+
 async function parseJsonResponse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -13,7 +32,7 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
 }
 
 export async function fetchReagents(): Promise<Reagent[]> {
-  const res = await fetch('/api/reagents', { cache: 'no-store' });
+  const res = await fetch(apiUrl('/api/reagents'), { cache: 'no-store' });
   const data = await parseJsonResponse<{ items: Reagent[] }>(res);
   return data.items || [];
 }
@@ -22,7 +41,7 @@ export async function createReagent(
   input: ReagentFormInput,
   actorName: string
 ): Promise<Reagent> {
-  const res = await fetch('/api/reagents', {
+  const res = await fetch(apiUrl('/api/reagents'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...input, actorName }),
@@ -36,11 +55,14 @@ export async function updateReagent(
   input: ReagentFormInput,
   actorName: string
 ): Promise<Reagent> {
-  const res = await fetch(`/api/reagents/${encodeURIComponent(reagentId)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...input, actorName }),
-  });
+  const res = await fetch(
+    apiUrl(`/api/reagents/${encodeURIComponent(reagentId)}`),
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, actorName }),
+    }
+  );
   const data = await parseJsonResponse<{ item: Reagent }>(res);
   return data.item;
 }
@@ -51,7 +73,7 @@ export async function adjustReagentQuantity(
   actorName: string
 ): Promise<Reagent> {
   const res = await fetch(
-    `/api/reagents/${encodeURIComponent(reagentId)}/quantity`,
+    apiUrl(`/api/reagents/${encodeURIComponent(reagentId)}/quantity`),
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -63,9 +85,12 @@ export async function adjustReagentQuantity(
 }
 
 export async function deleteReagent(reagentId: string): Promise<void> {
-  const res = await fetch(`/api/reagents/${encodeURIComponent(reagentId)}`, {
-    method: 'DELETE',
-  });
+  const res = await fetch(
+    apiUrl(`/api/reagents/${encodeURIComponent(reagentId)}`),
+    {
+      method: 'DELETE',
+    }
+  );
   await parseJsonResponse<{ ok: boolean }>(res);
 }
 
@@ -78,7 +103,9 @@ export interface P2pCatalogResponse {
 export async function fetchP2pCatalog(
   forceRefresh = false
 ): Promise<P2pCatalogResponse> {
-  const url = forceRefresh ? '/api/p2p-catalog?refresh=1' : '/api/p2p-catalog';
-  const res = await fetch(url);
+  const path = forceRefresh
+    ? '/api/p2p-catalog?refresh=1'
+    : '/api/p2p-catalog';
+  const res = await fetch(apiUrl(path));
   return parseJsonResponse<P2pCatalogResponse>(res);
 }

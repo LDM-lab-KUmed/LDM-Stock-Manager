@@ -20,6 +20,7 @@ import {
   deleteReagent,
   fetchP2pCatalog,
   fetchReagents,
+  getApiBaseUrl,
   updateReagent,
 } from './reagentService';
 import {
@@ -140,7 +141,7 @@ export default function App() {
   useEffect(() => {
     let eventSource: EventSource | null = null;
     try {
-      eventSource = new EventSource('/api/events');
+      eventSource = new EventSource(`${getApiBaseUrl()}/api/events`);
       eventSource.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
@@ -424,7 +425,7 @@ export default function App() {
           <div className="brand-group">
             <div className="brand-mark">
               <img
-                src="/ldm-stock-logo.png"
+                src="./ldm-stock-logo.png"
                 alt="LDM LAB 마스코트 로고"
                 className="brand-logo-img"
               />
