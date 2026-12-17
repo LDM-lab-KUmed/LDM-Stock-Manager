@@ -1,46 +1,39 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Download,
   ExternalLink,
   FlaskConical,
-  LogIn,
-  LogOut,
   Minus,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
+  ShoppingBag,
   Tag,
+  User as UserIcon,
   X,
 } from 'lucide-react';
-import {
-  auth,
-  db,
-  getStandaloneUrl,
-  handleFirestoreError,
-  isInEmbeddedFrame,
-  normalizeLocalhostOrigin,
-  OperationType,
-  signInWithGooglePopup,
-  signOutUser,
-} from './firebase';
 import {
   adjustReagentQuantity,
   createReagent,
   deleteReagent,
+  fetchP2pCatalog,
+  fetchReagents,
   updateReagent,
 } from './reagentService';
 import {
   CATEGORIES,
   exportReagentsToCsv,
+  formatBrandCatalog,
   formatConcentration,
   formatQuantity,
   formatShortTimestamp,
   getExpiryInfo,
   getStorageBadgeClass,
+  LDM_P2P_URL,
   STORAGE_CONDITIONS,
+  type P2pCatalogItem,
   type QuickStatusFilter,
   type Reagent,
   type ReagentCategory,
@@ -51,16 +44,23 @@ import {
 import { ReagentModal } from './components/ReagentModal';
 import { LabelModal } from './components/LabelModal';
 
+const ACTOR_NAME_STORAGE_KEY = 'ldm_stock_actor_name_v1';
+
 export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [showExternalBrowserLink, setShowExternalBrowserLink] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
+  const [actorName, setActorName] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ACTOR_NAME_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
 
   const [reagents, setReagents] = useState<Reagent[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
+  const [loadingList, setLoadingList] = useState(true);
   const [dataError, setDataError] = useState<string | null>(null);
+
+  const [p2pCatalog, setP2pCatalog] = useState<P2pCatalogItem[]>([]);
+  const [p2pLoading, setP2pLoading] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<
@@ -82,7 +82,7 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -90,14 +90,85 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
     }, 2600);
-  };
+  }, []);
 
-  useEffect(() => {
-    normalizeLocalhostOrigin();
-    if (isInEmbeddedFrame()) {
-      setShowExternalBrowserLink(true);
+  const loadReagents = useCallback(async (silent = false) => {
+    if (!silent) setLoadingList(true);
+    try {
+      const items = await fetchReagents();
+      setReagents(items);
+      setDataError(null);
+    } catch (err) {
+      setDataError(
+        err instanceof Error
+          ? err.message
+          : '시약 목록을 불러오는 중 오류가 발생했습니다.'
+      );
+    } finally {
+      if (!silent) setLoadingList(false);
     }
   }, []);
+
+  const loadP2pCatalog = useCallback(
+    async (forceRefresh = false) => {
+      setP2pLoading(true);
+      try {
+        const res = await fetchP2pCatalog(forceRefresh);
+        setP2pCatalog(res.items || []);
+        if (forceRefresh) {
+          showToast(
+            `구매주문관리(LDM-P2P) ${res.items.length}개 품목을 최신화했습니다.`
+          );
+        }
+      } catch {
+        if (forceRefresh) {
+          showToast('구매주문관리 시트를 불러오지 못했습니다.');
+        }
+      } finally {
+        setP2pLoading(false);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    void loadReagents(false);
+    void loadP2pCatalog(false);
+  }, [loadReagents, loadP2pCatalog]);
+
+  // Live SSE sync + tab focus refresh so all lab members see edits immediately
+  useEffect(() => {
+    let eventSource: EventSource | null = null;
+    try {
+      eventSource = new EventSource('/api/events');
+      eventSource.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (
+            msg.type === 'created' ||
+            msg.type === 'updated' ||
+            msg.type === 'deleted'
+          ) {
+            void loadReagents(true);
+          }
+        } catch {
+          // ignore keepalive/malformed frames
+        }
+      };
+    } catch {
+      // fallback to window focus refresh
+    }
+
+    const onFocus = () => {
+      void loadReagents(true);
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      eventSource?.close();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [loadReagents]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,117 +188,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modalOpen, labelReagent]);
 
-  useEffect(() => {
-    let unsubReagents: (() => void) | null = null;
-
-    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setAuthReady(true);
-      setAuthError(null);
-
-      unsubReagents?.();
-      unsubReagents = null;
-
-      if (!currentUser) {
-        setReagents([]);
-        setLoadingList(false);
-        return;
-      }
-
-      setLoadingList(true);
-      setDataError(null);
-
-      const q = query(
-        collection(db, 'reagents'),
-        orderBy('seqNumber', 'desc')
-      );
-
-      unsubReagents = onSnapshot(
-        q,
-        (snap) => {
-          const items: Reagent[] = snap.docs.map((docSnap) => {
-            const d = docSnap.data();
-            const toIso = (val: unknown): string => {
-              if (!val) return '';
-              if (
-                typeof val === 'object' &&
-                val !== null &&
-                'toDate' in val &&
-                typeof (val as { toDate?: unknown }).toDate === 'function'
-              ) {
-                return (val as { toDate: () => Date }).toDate().toISOString();
-              }
-              return String(val);
-            };
-            return {
-              id: docSnap.id,
-              labelId: String(d.labelId ?? ''),
-              seqNumber: Number(d.seqNumber ?? 0),
-              name: String(d.name ?? ''),
-              category: (d.category as ReagentCategory) || '기타',
-              form: (d.form as Reagent['form']) || '기타',
-              concentrationValue: String(d.concentrationValue ?? ''),
-              concentrationUnit: String(d.concentrationUnit ?? ''),
-              solvent: String(d.solvent ?? ''),
-              storageCondition: (d.storageCondition as StorageCondition) || '기타',
-              location: String(d.location ?? ''),
-              quantityAmount: Number(d.quantityAmount ?? 0),
-              quantityUnit: String(d.quantityUnit ?? ''),
-              purchaseDate: String(d.purchaseDate ?? ''),
-              expiryDate: String(d.expiryDate ?? ''),
-              memo: String(d.memo ?? ''),
-              createdBy: String(d.createdBy ?? ''),
-              createdByName: String(d.createdByName ?? ''),
-              createdAt: toIso(d.createdAt),
-              updatedBy: String(d.updatedBy ?? ''),
-              updatedByName: String(d.updatedByName ?? ''),
-              updatedAt: toIso(d.updatedAt),
-            };
-          });
-          setReagents(items);
-          setLoadingList(false);
-        },
-        (err) => {
-          setLoadingList(false);
-          setDataError('시약 목록을 불러오는 중 권한 또는 연결 오류가 발생했습니다.');
-          try {
-            handleFirestoreError(err, OperationType.LIST, 'reagents');
-          } catch {
-            // Logged via handleFirestoreError
-          }
-        }
-      );
-    });
-
-    return () => {
-      unsubReagents?.();
-      unsubAuth();
-    };
-  }, []);
-
-  const handleSignIn = async (): Promise<User | null> => {
-    setSigningIn(true);
-    setAuthError(null);
-    const result = await signInWithGooglePopup();
-    setSigningIn(false);
-
-    if (result.needsExternalBrowser) {
-      setShowExternalBrowserLink(true);
+  const handleActorNameChange = (value: string) => {
+    const trimmed = value.slice(0, 40);
+    setActorName(trimmed);
+    try {
+      localStorage.setItem(ACTOR_NAME_STORAGE_KEY, trimmed);
+    } catch {
+      // ignore storage errors
     }
-    if (result.errorMessage) {
-      setAuthError(result.errorMessage);
-    }
-    return result.user;
-  };
-
-  const handleSignOut = async () => {
-    await signOutUser();
-    showToast('로그아웃되었습니다.');
   };
 
   const openCreateModal = () => {
     setEditingReagent(null);
     setModalOpen(true);
+    if (p2pCatalog.length === 0 && !p2pLoading) {
+      void loadP2pCatalog(false);
+    }
   };
 
   const openEditModal = (reagent: Reagent) => {
@@ -238,27 +214,32 @@ export default function App() {
   const handleSaveReagent = async (input: ReagentFormInput) => {
     setSaving(true);
     setDataError(null);
+    const effectiveActor = actorName.trim() || '랩원';
     try {
-      let activeUser = auth.currentUser;
-      if (!activeUser) {
-        activeUser = await handleSignIn();
-        if (!activeUser) {
-          setSaving(false);
-          return;
-        }
-      }
-
       if (editingReagent) {
-        await updateReagent(editingReagent.id, input, activeUser);
+        const updated = await updateReagent(
+          editingReagent.id,
+          input,
+          effectiveActor
+        );
+        setReagents((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
         setModalOpen(false);
-        showToast(`${editingReagent.labelId} 정보가 수정되었습니다.`);
+        showToast(`${updated.labelId} 정보가 수정되었습니다.`);
       } else {
-        const created = await createReagent(input, activeUser);
+        const created = await createReagent(input, effectiveActor);
+        setReagents((prev) => [
+          created,
+          ...prev.filter((item) => item.id !== created.id),
+        ]);
         setModalOpen(false);
         showToast(`새 시약이 ${created.labelId} 라벨로 등록되었습니다.`);
       }
-    } catch {
-      setDataError('저장 중 오류가 발생했습니다. 로그인 상태와 입력값을 확인해 주세요.');
+    } catch (err) {
+      setDataError(
+        err instanceof Error ? err.message : '저장 중 오류가 발생했습니다.'
+      );
     } finally {
       setSaving(false);
     }
@@ -269,25 +250,34 @@ export default function App() {
     setDataError(null);
     try {
       await deleteReagent(reagent.id);
+      setReagents((prev) => prev.filter((item) => item.id !== reagent.id));
       setModalOpen(false);
       showToast(`${reagent.labelId} (${reagent.name}) 항목이 삭제되었습니다.`);
-    } catch {
-      setDataError('삭제 중 오류가 발생했습니다.');
+    } catch (err) {
+      setDataError(
+        err instanceof Error ? err.message : '삭제 중 오류가 발생했습니다.'
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleQuickQty = async (reagent: Reagent, delta: number) => {
-    if (!auth.currentUser) {
-      await handleSignIn();
-      return;
-    }
     setBusyQtyId(reagent.id);
+    const effectiveActor = actorName.trim() || '랩원';
     try {
-      await adjustReagentQuantity(reagent, delta, auth.currentUser);
-    } catch {
-      setDataError('수량 변경 중 오류가 발생했습니다.');
+      const updated = await adjustReagentQuantity(
+        reagent.id,
+        delta,
+        effectiveActor
+      );
+      setReagents((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+    } catch (err) {
+      setDataError(
+        err instanceof Error ? err.message : '수량 변경 중 오류가 발생했습니다.'
+      );
     } finally {
       setBusyQtyId(null);
     }
@@ -358,6 +348,9 @@ export default function App() {
         const haystack = [
           r.labelId,
           r.name,
+          r.manufacturer,
+          r.catalogNumber,
+          r.vendor,
           r.category,
           r.form,
           r.concentrationValue,
@@ -441,7 +434,35 @@ export default function App() {
           </div>
 
           <div className="header-actions">
-            {user && reagents.length > 0 && (
+            <label
+              className="actor-pill hide-sm"
+              title="수정 시 기록될 이름 (선택)"
+            >
+              <UserIcon size={13} aria-hidden="true" />
+              <input
+                id="input-actor-name"
+                type="text"
+                className="actor-input"
+                maxLength={40}
+                placeholder="작성자 이름 (선택)"
+                value={actorName}
+                onChange={(e) => handleActorNameChange(e.target.value)}
+              />
+            </label>
+
+            <a
+              href={LDM_P2P_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary hide-sm"
+              title="LDM LAB 구매·주문관리 페이지 열기"
+            >
+              <ShoppingBag size={14} />
+              구매주문관리
+              <ExternalLink size={12} />
+            </a>
+
+            {reagents.length > 0 && (
               <button
                 type="button"
                 id="btn-export-csv"
@@ -454,9 +475,22 @@ export default function App() {
                 }}
               >
                 <Download size={15} />
-                CSV 내보내기
+                CSV
               </button>
             )}
+
+            <button
+              type="button"
+              className="icon-btn"
+              title="목록 새로고침"
+              aria-label="목록 새로고침"
+              onClick={() => {
+                void loadReagents(false);
+                showToast('목록을 새로고침했습니다.');
+              }}
+            >
+              <RefreshCw size={15} className={loadingList ? 'spin-icon' : ''} />
+            </button>
 
             <button
               type="button"
@@ -467,101 +501,21 @@ export default function App() {
               <Plus size={16} />
               시약 등록
             </button>
-
-            {authReady &&
-              (user ? (
-                <div className="user-pill">
-                  {user.photoURL ? (
-                    <img
-                      className="user-avatar"
-                      src={user.photoURL}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <span className="user-avatar">
-                      {(user.displayName || user.email || 'L')[0].toUpperCase()}
-                    </span>
-                  )}
-                  <span className="user-name hide-sm">
-                    {user.displayName || user.email?.split('@')[0]}
-                  </span>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="로그아웃"
-                    aria-label="로그아웃"
-                    onClick={handleSignOut}
-                  >
-                    <LogOut size={14} />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  id="btn-header-signin"
-                  className="btn btn-secondary"
-                  disabled={signingIn}
-                  onClick={handleSignIn}
-                >
-                  <LogIn size={15} />
-                  {signingIn ? '로그인 중...' : 'Google 로그인'}
-                </button>
-              ))}
           </div>
         </div>
       </header>
 
       <main className="main-container">
-        {authReady && !user && (
-          <section className="signin-banner" aria-label="로그인 안내">
-            <div className="signin-banner-text">
-              <h2>랩원 Google 계정으로 로그인해 실시간 대장을 열어보세요</h2>
-              <p>
-                로그인하면 등록된 모든 시약·스톡을 검색하고, 신규 등록(ID 자동
-                라벨링) 및 수량·위치 수정을 바로 함께 진행할 수 있습니다.
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                id="btn-banner-signin"
-                className="btn btn-primary"
-                disabled={signingIn}
-                onClick={handleSignIn}
-              >
-                <LogIn size={15} />
-                {signingIn ? '로그인 중...' : 'Google로 로그인'}
-              </button>
-              {showExternalBrowserLink && (
-                <a
-                  href={getStandaloneUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary"
-                >
-                  <ExternalLink size={14} />
-                  새 브라우저에서 로그인
-                </a>
-              )}
-            </div>
-          </section>
-        )}
-
-        {(authError || dataError) && (
+        {dataError && (
           <div className="alert-banner" role="alert">
-            <span>{authError || dataError}</span>
-            {showExternalBrowserLink && (
-              <a
-                href={getStandaloneUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary btn-sm"
-              >
-                <ExternalLink size={13} />
-                Open in Browser to Sign In
-              </a>
-            )}
+            <span>{dataError}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void loadReagents(false)}
+            >
+              다시 시도
+            </button>
           </div>
         )}
 
@@ -624,7 +578,7 @@ export default function App() {
                 id="input-search"
                 type="search"
                 className="search-input"
-                placeholder="시약명, 라벨 ID (LDM-0001), 용매, 실제위치, 메모 검색... (단축키 /)"
+                placeholder="시약명, 제조사, Cat.No, ID (LDM-0001), 용매, 실제위치 검색... (단축키 /)"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -709,24 +663,12 @@ export default function App() {
 
         {/* Desktop Table */}
         <section className="table-card" aria-label="시약 목록 테이블">
-          {!authReady || loadingList ? (
+          {loadingList ? (
             <div className="empty-state">
               <div className="empty-icon">
                 <FlaskConical size={22} />
               </div>
               <h3>목록을 불러오는 중입니다...</h3>
-            </div>
-          ) : !user ? (
-            <div className="empty-state">
-              <div className="empty-icon">
-                <FlaskConical size={22} />
-              </div>
-              <h3>LDM LAB 공용 시약·스톡 대장</h3>
-              <p>
-                상단의 <strong>Google로 로그인</strong> 버튼을 눌러 랩
-                인벤토리를 확인하거나, <strong>시약 등록</strong> 버튼으로 바로
-                새 시약을 등록할 수 있습니다.
-              </p>
             </div>
           ) : filteredReagents.length === 0 ? (
             <div className="empty-state">
@@ -740,7 +682,7 @@ export default function App() {
               </h3>
               <p>
                 {reagents.length === 0
-                  ? '첫 번째 시약이나 스톡을 등록하면 LDM-0001부터 ID가 자동으로 부여됩니다.'
+                  ? '첫 번째 시약이나 스톡을 등록하면 LDM-0001부터 ID가 자동으로 부여됩니다. 구매주문관리(LDM-P2P) 이력에서 바로 불러올 수도 있습니다.'
                   : '검색어나 분류·보관조건 필터를 변경하거나 초기화해 보세요.'}
               </p>
               {reagents.length === 0 ? (
@@ -767,7 +709,7 @@ export default function App() {
                 <thead>
                   <tr>
                     <th>ID</th>
-                    <th>시약명</th>
+                    <th>시약명 · 제조사 / Cat.No</th>
                     <th>분류</th>
                     <th>형태</th>
                     <th>보관농도</th>
@@ -783,6 +725,10 @@ export default function App() {
                   {filteredReagents.map((item) => {
                     const exp = getExpiryInfo(item.expiryDate);
                     const isDepleted = item.quantityAmount <= 0;
+                    const brandCat = formatBrandCatalog(
+                      item.manufacturer,
+                      item.catalogNumber
+                    );
                     return (
                       <tr
                         key={item.id}
@@ -802,6 +748,9 @@ export default function App() {
 
                         <td className="reagent-name-cell">
                           <div className="reagent-name-main">{item.name}</div>
+                          {brandCat && (
+                            <div className="reagent-brand-sub">{brandCat}</div>
+                          )}
                           {item.memo && (
                             <div
                               className="reagent-memo-preview"
@@ -939,11 +888,14 @@ export default function App() {
 
         {/* Mobile Card View */}
         <section className="mobile-list" aria-label="모바일 시약 목록">
-          {user &&
-            !loadingList &&
+          {!loadingList &&
             filteredReagents.map((item) => {
               const exp = getExpiryInfo(item.expiryDate);
               const isDepleted = item.quantityAmount <= 0;
+              const brandCat = formatBrandCatalog(
+                item.manufacturer,
+                item.catalogNumber
+              );
               return (
                 <article key={item.id} className="mobile-card">
                   <div className="mobile-card-top">
@@ -962,6 +914,9 @@ export default function App() {
                       >
                         {item.name}
                       </div>
+                      {brandCat && (
+                        <div className="reagent-brand-sub">{brandCat}</div>
+                      )}
                     </div>
                     <span
                       className={`temp-badge ${getStorageBadgeClass(item.storageCondition)}`}
@@ -1075,13 +1030,10 @@ export default function App() {
       <ReagentModal
         open={modalOpen}
         editingReagent={editingReagent}
-        canDelete={Boolean(
-          editingReagent &&
-            user &&
-            (editingReagent.createdBy === user.uid ||
-              (user.email === 'ivyheart2@gmail.com' && user.emailVerified))
-        )}
         saving={saving}
+        p2pCatalog={p2pCatalog}
+        p2pLoading={p2pLoading}
+        onRefreshP2p={() => void loadP2pCatalog(true)}
         onClose={() => setModalOpen(false)}
         onSave={handleSaveReagent}
         onDelete={handleDeleteReagent}

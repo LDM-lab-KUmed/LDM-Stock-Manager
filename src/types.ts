@@ -1,3 +1,7 @@
+export const LDM_P2P_URL = 'https://ldm-lab-kumed.github.io/LDM-P2P/';
+export const LDM_P2P_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1JcnjUnHdWoy7ZzBRZmgku9boFxIco9WbSWKSQxy4GD8/edit';
+
 export const CATEGORIES = [
   '핵산·올리고',
   '효소·분자생물학 키트',
@@ -82,6 +86,9 @@ export interface Reagent {
   labelId: string;
   seqNumber: number;
   name: string;
+  manufacturer: string;
+  catalogNumber: string;
+  vendor: string;
   category: ReagentCategory;
   form: ReagentForm;
   concentrationValue: string;
@@ -94,16 +101,17 @@ export interface Reagent {
   purchaseDate: string;
   expiryDate: string;
   memo: string;
-  createdBy: string;
   createdByName: string;
   createdAt: string;
-  updatedBy: string;
   updatedByName: string;
   updatedAt: string;
 }
 
 export interface ReagentFormInput {
   name: string;
+  manufacturer: string;
+  catalogNumber: string;
+  vendor: string;
   category: ReagentCategory;
   form: ReagentForm;
   concentrationValue: string;
@@ -116,6 +124,17 @@ export interface ReagentFormInput {
   purchaseDate: string;
   expiryDate: string;
   memo: string;
+}
+
+export interface P2pCatalogItem {
+  name: string;
+  manufacturer: string;
+  catalogNumber: string;
+  sizeUnit: string;
+  orderDate: string;
+  vendor: string;
+  sheetName: string;
+  orderCount: number;
 }
 
 export type ExpiryStatus = 'expired' | 'expiring' | 'ok' | 'none';
@@ -135,14 +154,7 @@ export type SortKey =
 
 export type QuickStatusFilter = 'all' | 'expiryAlert' | 'lowStock';
 
-export function formatLabelId(seqNumber: number): string {
-  return `LDM-${String(seqNumber).padStart(4, '0')}`;
-}
-
-export function formatConcentration(
-  value: string,
-  unit: string
-): string {
+export function formatConcentration(value: string, unit: string): string {
   const v = value.trim();
   const u = unit.trim();
   if (!v && !u) return '—';
@@ -157,6 +169,18 @@ export function formatQuantity(amount: number, unit: string): string {
     : Number(amount.toFixed(3)).toString();
   const u = unit.trim();
   return u ? `${numStr} ${u}` : numStr;
+}
+
+export function formatBrandCatalog(
+  manufacturer: string,
+  catalogNumber: string
+): string {
+  const m = manufacturer.trim();
+  const c = catalogNumber.trim();
+  if (m && c) return `${m} · Cat. ${c}`;
+  if (m) return m;
+  if (c) return `Cat. ${c}`;
+  return '';
 }
 
 export function getExpiryInfo(expiryDate: string): ExpiryInfo {
@@ -217,6 +241,9 @@ export function exportReagentsToCsv(reagents: Reagent[]): void {
   const headers = [
     'ID',
     '시약명',
+    '제조사',
+    'Cat. No.',
+    '공급업체',
     '분류',
     '형태',
     '보관농도',
@@ -244,6 +271,9 @@ export function exportReagentsToCsv(reagents: Reagent[]): void {
   const rows = reagents.map((r) => [
     r.labelId,
     r.name,
+    r.manufacturer,
+    r.catalogNumber,
+    r.vendor,
     r.category,
     r.form,
     r.concentrationValue,

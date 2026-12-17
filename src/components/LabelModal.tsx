@@ -1,6 +1,10 @@
 import React, { useEffect } from 'react';
 import { Copy, Printer, X } from 'lucide-react';
-import { formatConcentration, type Reagent } from '../types';
+import {
+  formatBrandCatalog,
+  formatConcentration,
+  type Reagent,
+} from '../types';
 
 interface LabelModalProps {
   reagent: Reagent | null;
@@ -27,6 +31,10 @@ export const LabelModal: React.FC<LabelModalProps> = ({
   const conc = formatConcentration(
     reagent.concentrationValue,
     reagent.concentrationUnit
+  );
+  const brandCat = formatBrandCatalog(
+    reagent.manufacturer,
+    reagent.catalogNumber
   );
 
   return (
@@ -68,6 +76,7 @@ export const LabelModal: React.FC<LabelModalProps> = ({
               </span>
             </div>
             <div className="label-preview-name">{reagent.name}</div>
+            {brandCat && <div className="label-preview-brand">{brandCat}</div>}
             <div className="label-preview-meta">
               <span>분류: {reagent.category}</span>
               {conc !== '—' && <span>농도: {conc}</span>}

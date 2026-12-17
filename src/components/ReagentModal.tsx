@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Search, ShoppingBag, Trash2, X } from 'lucide-react';
 import {
   CATEGORIES,
   CONCENTRATION_UNIT_SUGGESTIONS,
@@ -7,6 +7,7 @@ import {
   QUANTITY_UNIT_SUGGESTIONS,
   SOLVENT_SUGGESTIONS,
   STORAGE_CONDITIONS,
+  type P2pCatalogItem,
   type Reagent,
   type ReagentCategory,
   type ReagentForm,
@@ -17,8 +18,10 @@ import {
 interface ReagentModalProps {
   open: boolean;
   editingReagent: Reagent | null;
-  canDelete?: boolean;
   saving: boolean;
+  p2pCatalog: P2pCatalogItem[];
+  p2pLoading: boolean;
+  onRefreshP2p: () => void;
   onClose: () => void;
   onSave: (input: ReagentFormInput) => Promise<void>;
   onDelete?: (reagent: Reagent) => Promise<void>;
@@ -26,6 +29,9 @@ interface ReagentModalProps {
 
 const DEFAULT_FORM: ReagentFormInput = {
   name: '',
+  manufacturer: '',
+  catalogNumber: '',
+  vendor: '',
   category: CATEGORIES[0],
   form: FORMS[1],
   concentrationValue: '',
@@ -43,8 +49,10 @@ const DEFAULT_FORM: ReagentFormInput = {
 export const ReagentModal: React.FC<ReagentModalProps> = ({
   open,
   editingReagent,
-  canDelete = false,
   saving,
+  p2pCatalog,
+  p2pLoading,
+  onRefreshP2p,
   onClose,
   onSave,
   onDelete,
@@ -53,14 +61,21 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
   const [quantityText, setQuantityText] = useState<string>('1');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [p2pQuery, setP2pQuery] = useState('');
+  const [showP2pResults, setShowP2pResults] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setValidationError(null);
     setConfirmDelete(false);
+    setP2pQuery('');
+    setShowP2pResults(false);
     if (editingReagent) {
       setForm({
         name: editingReagent.name,
+        manufacturer: editingReagent.manufacturer,
+        catalogNumber: editingReagent.catalogNumber,
+        vendor: editingReagent.vendor,
         category: editingReagent.category,
         form: editingReagent.form,
         concentrationValue: editingReagent.concentrationValue,
@@ -90,7 +105,47 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, saving, onClose]);
 
+  const p2pMatches = useMemo(() => {
+    const q = p2pQuery.trim().toLowerCase();
+    if (!q) return p2pCatalog.slice(0, 8);
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const matched: P2pCatalogItem[] = [];
+    for (const item of p2pCatalog) {
+      const hay = [
+        item.name,
+        item.manufacturer,
+        item.catalogNumber,
+        item.vendor,
+        item.sizeUnit,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (tokens.every((t) => hay.includes(t))) {
+        matched.push(item);
+        if (matched.length >= 12) break;
+      }
+    }
+    return matched;
+  }, [p2pCatalog, p2pQuery]);
+
   if (!open) return null;
+
+  const applyP2pItem = (item: P2pCatalogItem) => {
+    setForm((prev) => ({
+      ...prev,
+      name: item.name || prev.name,
+      manufacturer: item.manufacturer || prev.manufacturer,
+      catalogNumber: item.catalogNumber || prev.catalogNumber,
+      vendor: item.vendor || prev.vendor,
+      purchaseDate: item.orderDate || prev.purchaseDate,
+      memo:
+        !prev.memo && item.sizeUnit
+          ? `주문 규격: ${item.sizeUnit}`
+          : prev.memo,
+    }));
+    setShowP2pResults(false);
+    setP2pQuery('');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,6 +213,107 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
               </div>
             )}
 
+            {/* LDM-P2P 구매주문관리 연동 검색 */}
+            <div className="p2p-picker-box">
+              <div className="p2p-picker-header">
+                <span className="p2p-picker-title">
+                  <ShoppingBag size={14} />
+                  구매주문관리(LDM-P2P)에서 시약명·제조사·Cat.No 불러오기
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={p2pLoading}
+                  onClick={onRefreshP2p}
+                  title="구매주문 시트 최신화"
+                >
+                  <RefreshCw
+                    size={12}
+                    className={p2pLoading ? 'spin-icon' : ''}
+                  />
+                  {p2pLoading
+                    ? '불러오는 중...'
+                    : `${p2pCatalog.length.toLocaleString()}품목`}
+                </button>
+              </div>
+              <div className="p2p-search-wrap">
+                <Search size={14} className="search-icon" aria-hidden="true" />
+                <input
+                  id="input-p2p-lookup"
+                  type="text"
+                  className="form-input p2p-search-input"
+                  placeholder="구매 이력 검색 (시약명, 제조사, Cat.No, 업체명) → 클릭 시 자동 입력"
+                  value={p2pQuery}
+                  onFocus={() => setShowP2pResults(true)}
+                  onChange={(e) => {
+                    setP2pQuery(e.target.value);
+                    setShowP2pResults(true);
+                  }}
+                />
+                {p2pQuery && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    aria-label="검색 지우기"
+                    onClick={() => setP2pQuery('')}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              {showP2pResults && (
+                <div className="p2p-results-list" role="listbox">
+                  {p2pLoading && p2pCatalog.length === 0 ? (
+                    <div className="p2p-empty-row">
+                      구매주문 시트를 불러오는 중입니다...
+                    </div>
+                  ) : p2pMatches.length === 0 ? (
+                    <div className="p2p-empty-row">
+                      일치하는 구매 이력이 없습니다. 아래에 직접 입력해 주세요.
+                    </div>
+                  ) : (
+                    p2pMatches.map((item, idx) => (
+                      <button
+                        key={`${item.name}-${item.catalogNumber}-${idx}`}
+                        type="button"
+                        className="p2p-result-item"
+                        onClick={() => applyP2pItem(item)}
+                      >
+                        <div className="p2p-result-top">
+                          <span className="p2p-result-name">{item.name}</span>
+                          {item.orderDate && (
+                            <span className="p2p-result-date">
+                              최근 주문 {item.orderDate}
+                            </span>
+                          )}
+                        </div>
+                        <div className="p2p-result-meta">
+                          {item.manufacturer && (
+                            <span>제조사: {item.manufacturer}</span>
+                          )}
+                          {item.catalogNumber && (
+                            <span className="mono-num">
+                              Cat. {item.catalogNumber}
+                            </span>
+                          )}
+                          {item.sizeUnit && <span>규격: {item.sizeUnit}</span>}
+                          {item.vendor && <span>{item.vendor}</span>}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    className="p2p-close-bar"
+                    onClick={() => setShowP2pResults(false)}
+                  >
+                    목록 닫기
+                  </button>
+                </div>
+              )}
+            </div>
+
             {validationError && (
               <div className="alert-banner" role="alert">
                 <span>{validationError}</span>
@@ -175,10 +331,44 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                   type="text"
                   required
                   maxLength={120}
-                  placeholder="예: Trypsin-EDTA (0.25%), Lipofectamine 3000, Anti-GAPDH"
+                  placeholder="예: Trypsin-EDTA (0.25%), Poly-D-Lysine, Anti-GAPDH"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   autoFocus
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="field-manufacturer">
+                  제조사 (Brand)
+                </label>
+                <input
+                  id="field-manufacturer"
+                  className="form-input"
+                  type="text"
+                  maxLength={80}
+                  placeholder="예: Thermo, Sigma, Gibco, Clontech"
+                  value={form.manufacturer}
+                  onChange={(e) =>
+                    setForm({ ...form, manufacturer: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="field-catno">
+                  Cat. No.
+                </label>
+                <input
+                  id="field-catno"
+                  className="form-input"
+                  type="text"
+                  maxLength={60}
+                  placeholder="예: A3890401, 15140-122"
+                  value={form.catalogNumber}
+                  onChange={(e) =>
+                    setForm({ ...form, catalogNumber: e.target.value })
+                  }
                 />
               </div>
 
@@ -402,7 +592,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                   id="field-memo"
                   className="form-textarea"
                   maxLength={300}
-                  placeholder="카탈로그 번호, 제조사, aliquoting 정보 등 필요한 메모를 남겨주세요."
+                  placeholder="aliquoting 정보, 공급업체, 주의사항 등 필요한 메모를 남겨주세요."
                   value={form.memo}
                   onChange={(e) => setForm({ ...form, memo: e.target.value })}
                 />
@@ -411,7 +601,7 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
           </div>
 
           <div className="modal-footer">
-            {editingReagent && onDelete && canDelete && (
+            {editingReagent && onDelete && (
               <div>
                 {confirmDelete ? (
                   <button
@@ -434,11 +624,6 @@ export const ReagentModal: React.FC<ReagentModalProps> = ({
                   </button>
                 )}
               </div>
-            )}
-            {editingReagent && !canDelete && (
-              <span className="field-hint">
-                삭제는 등록자 또는 관리자만 가능합니다
-              </span>
             )}
 
             <div className="modal-footer-right">

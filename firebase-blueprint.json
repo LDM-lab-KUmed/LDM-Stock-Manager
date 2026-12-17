@@ -2,7 +2,7 @@
   "entities": {
     "Reagent": {
       "title": "Lab Reagent / Stock Item",
-      "description": "A single lab reagent bottle, aliquot, or prepared stock batch managed collaboratively by LDM LAB members. Document ID equals labelId (e.g. LDM-0001).",
+      "description": "Server-owned lab reagent or stock record managed via Express backend (firebase-admin/firestore). Document ID equals labelId (e.g. LDM-0001).",
       "type": "object",
       "properties": {
         "labelId": {
@@ -21,6 +21,21 @@
           "description": "Reagent or stock name",
           "minLength": 1,
           "maxLength": 120
+        },
+        "manufacturer": {
+          "type": "string",
+          "description": "Manufacturer / Brand (linked from LDM-P2P purchase orders or manually entered)",
+          "maxLength": 80
+        },
+        "catalogNumber": {
+          "type": "string",
+          "description": "Catalog number / Cat. No. (linked from LDM-P2P purchase orders or manually entered)",
+          "maxLength": 60
+        },
+        "vendor": {
+          "type": "string",
+          "description": "Supplier / Vendor from LDM-P2P purchase orders",
+          "maxLength": 80
         },
         "category": {
           "type": "string",
@@ -106,29 +121,19 @@
           "description": "Optional short note",
           "maxLength": 300
         },
-        "createdBy": {
-          "type": "string",
-          "description": "UID of the lab member who created the record",
-          "maxLength": 128
-        },
         "createdByName": {
           "type": "string",
-          "description": "Display name of the creator (non-PII)",
-          "maxLength": 100
+          "description": "Optional display name of the creator",
+          "maxLength": 60
         },
         "createdAt": {
           "type": "timestamp",
           "description": "Server timestamp when created"
         },
-        "updatedBy": {
-          "type": "string",
-          "description": "UID of the lab member who last updated the record",
-          "maxLength": 128
-        },
         "updatedByName": {
           "type": "string",
-          "description": "Display name of the last editor (non-PII)",
-          "maxLength": 100
+          "description": "Optional display name of the last editor",
+          "maxLength": 60
         },
         "updatedAt": {
           "type": "timestamp",
@@ -141,61 +146,43 @@
         "name",
         "category",
         "form",
-        "concentrationValue",
-        "concentrationUnit",
-        "solvent",
         "storageCondition",
-        "location",
-        "quantityAmount",
-        "quantityUnit",
-        "purchaseDate",
-        "expiryDate",
-        "memo",
-        "createdBy",
-        "createdByName",
-        "createdAt",
-        "updatedBy",
-        "updatedByName",
-        "updatedAt"
+        "quantityAmount"
       ]
     },
     "ReagentCounter": {
       "title": "Sequential ID Counter",
-      "description": "Monotonic counter (counters/reagents) coupled atomically with reagent creation via getAfter/existsAfter.",
+      "description": "Server-owned monotonic counter (counters/reagents) incremented inside backend Firestore transactions.",
       "type": "object",
       "properties": {
         "nextSeq": {
           "type": "integer",
-          "description": "Next sequential integer to assign",
           "minimum": 2
         },
         "lastLabelId": {
           "type": "string",
-          "description": "Most recently assigned labelId",
           "pattern": "^LDM-[0-9]{4,6}$",
           "maxLength": 20
         },
-        "updatedBy": {
+        "updatedByName": {
           "type": "string",
-          "description": "UID of the lab member who incremented the counter",
-          "maxLength": 128
+          "maxLength": 60
         },
         "updatedAt": {
-          "type": "timestamp",
-          "description": "Server timestamp of last increment"
+          "type": "timestamp"
         }
       },
-      "required": ["nextSeq", "lastLabelId", "updatedBy", "updatedAt"]
+      "required": ["nextSeq", "lastLabelId", "updatedAt"]
     }
   },
   "firestore": {
     "/reagents/{reagentId}": {
       "schema": "Reagent",
-      "description": "Shared lab reagent and stock inventory records keyed by labelId."
+      "description": "Server-owned shared lab reagent inventory accessed via server.js (firebase-admin)."
     },
     "/counters/{counterId}": {
       "schema": "ReagentCounter",
-      "description": "Atomic sequential ID generator document (counters/reagents) incremented monotonically on reagent registration."
+      "description": "Server-owned atomic ID counter document accessed via server.js (firebase-admin)."
     }
   }
 }
