@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "Reagent": {
+      "title": "Lab Reagent / Stock Item",
+      "description": "A single lab reagent bottle, aliquot, or prepared stock batch managed collaboratively by LDM LAB members. Document ID equals labelId (e.g. LDM-0001).",
+      "type": "object",
+      "properties": {
+        "labelId": {
+          "type": "string",
+          "description": "Auto-generated sequential label ID matching document ID (e.g. LDM-0001)",
+          "maxLength": 20,
+          "pattern": "^LDM-[0-9]{4,6}$"
+        },
+        "seqNumber": {
+          "type": "integer",
+          "description": "Sequential integer corresponding to labelId",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string",
+          "description": "Reagent or stock name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Top-level category from LDM LAB sheet",
+          "enum": [
+            "핵산·올리고",
+            "효소·분자생물학 키트",
+            "항체",
+            "버퍼·염·용매",
+            "세포배양·처리 시약",
+            "검출·정량 시약",
+            "처리용 화합물·리간드",
+            "기타"
+          ]
+        },
+        "form": {
+          "type": "string",
+          "description": "Physical form of the reagent",
+          "enum": [
+            "분말",
+            "원액",
+            "작업용 희석액",
+            "Ready-to-use",
+            "키트",
+            "기타"
+          ]
+        },
+        "concentrationValue": {
+          "type": "string",
+          "description": "Storage concentration numeric/text value",
+          "maxLength": 40
+        },
+        "concentrationUnit": {
+          "type": "string",
+          "description": "User-entered concentration unit (e.g. mM, mg/mL, X)",
+          "maxLength": 30
+        },
+        "solvent": {
+          "type": "string",
+          "description": "Solvent or dilution buffer",
+          "maxLength": 80
+        },
+        "storageCondition": {
+          "type": "string",
+          "description": "Storage temperature/condition",
+          "enum": [
+            "실온",
+            "2–8°C",
+            "4°C",
+            "−20°C",
+            "−80°C",
+            "액체질소",
+            "기타"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "description": "Physical storage location inside the lab",
+          "maxLength": 120
+        },
+        "quantityAmount": {
+          "type": "number",
+          "description": "Remaining stock numeric quantity",
+          "minimum": 0
+        },
+        "quantityUnit": {
+          "type": "string",
+          "description": "Unit for remaining quantity (e.g. mL, vial, 개, box)",
+          "maxLength": 30
+        },
+        "purchaseDate": {
+          "type": "string",
+          "description": "Purchase date in YYYY-MM-DD format or empty string",
+          "maxLength": 10
+        },
+        "expiryDate": {
+          "type": "string",
+          "description": "Expiry date in YYYY-MM-DD format or empty string",
+          "maxLength": 10
+        },
+        "memo": {
+          "type": "string",
+          "description": "Optional short note",
+          "maxLength": 300
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the lab member who created the record",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "description": "Display name of the creator (non-PII)",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "timestamp",
+          "description": "Server timestamp when created"
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the lab member who last updated the record",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "description": "Display name of the last editor (non-PII)",
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "timestamp",
+          "description": "Server timestamp when last updated"
+        }
+      },
+      "required": [
+        "labelId",
+        "seqNumber",
+        "name",
+        "category",
+        "form",
+        "concentrationValue",
+        "concentrationUnit",
+        "solvent",
+        "storageCondition",
+        "location",
+        "quantityAmount",
+        "quantityUnit",
+        "purchaseDate",
+        "expiryDate",
+        "memo",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedBy",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "ReagentCounter": {
+      "title": "Sequential ID Counter",
+      "description": "Monotonic counter (counters/reagents) coupled atomically with reagent creation via getAfter/existsAfter.",
+      "type": "object",
+      "properties": {
+        "nextSeq": {
+          "type": "integer",
+          "description": "Next sequential integer to assign",
+          "minimum": 2
+        },
+        "lastLabelId": {
+          "type": "string",
+          "description": "Most recently assigned labelId",
+          "pattern": "^LDM-[0-9]{4,6}$",
+          "maxLength": 20
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the lab member who incremented the counter",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "timestamp",
+          "description": "Server timestamp of last increment"
+        }
+      },
+      "required": ["nextSeq", "lastLabelId", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/reagents/{reagentId}": {
+      "schema": "Reagent",
+      "description": "Shared lab reagent and stock inventory records keyed by labelId."
+    },
+    "/counters/{counterId}": {
+      "schema": "ReagentCounter",
+      "description": "Atomic sequential ID generator document (counters/reagents) incremented monotonically on reagent registration."
+    }
+  }
+}
