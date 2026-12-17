@@ -422,8 +422,12 @@ export default function App() {
       <header className="top-header">
         <div className="top-header-inner">
           <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
-              <FlaskConical size={20} />
+            <div className="brand-mark">
+              <img
+                src="/ldm-stock-logo.png"
+                alt="LDM LAB 마스코트 로고"
+                className="brand-logo-img"
+              />
             </div>
             <div>
               <h1 className="brand-title">LDM LAB 시약·스톡 대장</h1>
