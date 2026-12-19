@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FlaskConical,
   Minus,
   Pencil,
@@ -25,6 +27,7 @@ import {
   getApiBaseUrl,
   updateReagent,
 } from './reagentService';
+import { exportReagentsToExcel } from './csvImport';
 import {
   CATEGORIES,
   exportReagentsToCsv,
@@ -81,11 +84,13 @@ export default function App() {
   const [labelReagent, setLabelReagent] = useState<Reagent | null>(null);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyQtyId, setBusyQtyId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -193,6 +198,27 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modalOpen, labelReagent]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(e.target as Node)
+      ) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [exportMenuOpen]);
 
   const handleActorNameChange = (value: string) => {
     const trimmed = value.slice(0, 40);
@@ -508,20 +534,106 @@ export default function App() {
             </button>
 
             {reagents.length > 0 && (
-              <button
-                type="button"
-                id="btn-export-csv"
-                className="btn btn-secondary hide-sm"
-                onClick={() => {
-                  exportReagentsToCsv(filteredReagents);
-                  showToast(
-                    `${filteredReagents.length}건의 목록을 CSV로 내보냈습니다.`
-                  );
-                }}
-              >
-                <Download size={15} />
-                CSV 내보내기
-              </button>
+              <div className="export-menu-wrap" ref={exportMenuRef}>
+                <button
+                  type="button"
+                  id="btn-export-menu"
+                  className="btn btn-secondary"
+                  aria-expanded={exportMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                >
+                  <Download size={15} />
+                  백업
+                  <ChevronDown size={13} />
+                </button>
+
+                {exportMenuOpen && (
+                  <div className="export-dropdown" role="menu">
+                    <div className="export-dropdown-label">
+                      전체 백업 ({reagents.length}건)
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="export-dropdown-item"
+                      onClick={() => {
+                        exportReagentsToExcel(reagents, '전체');
+                        setExportMenuOpen(false);
+                        showToast(
+                          `전체 ${reagents.length}건을 엑셀(.xlsx)로 백업했습니다.`
+                        );
+                      }}
+                    >
+                      <FileSpreadsheet size={15} />
+                      <span>
+                        <strong>엑셀 백업 (.xlsx)</strong>
+                        <small>시약대장 + 백업요약 시트 포함</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="export-dropdown-item"
+                      onClick={() => {
+                        exportReagentsToCsv(reagents, '전체');
+                        setExportMenuOpen(false);
+                        showToast(
+                          `전체 ${reagents.length}건을 CSV(.csv)로 백업했습니다.`
+                        );
+                      }}
+                    >
+                      <Download size={15} />
+                      <span>
+                        <strong>CSV 백업 (.csv)</strong>
+                        <small>한글 호환 UTF-8 CSV 파일</small>
+                      </span>
+                    </button>
+
+                    {hasActiveFilters && (
+                      <>
+                        <div className="export-dropdown-divider" />
+                        <div className="export-dropdown-label">
+                          현재 검색·필터 결과만 ({filteredReagents.length}건)
+                        </div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="export-dropdown-item"
+                          onClick={() => {
+                            exportReagentsToExcel(
+                              filteredReagents,
+                              '필터 결과'
+                            );
+                            setExportMenuOpen(false);
+                            showToast(
+                              `필터 결과 ${filteredReagents.length}건을 엑셀(.xlsx)로 내보냈습니다.`
+                            );
+                          }}
+                        >
+                          <FileSpreadsheet size={15} />
+                          <span>필터 결과 엑셀 (.xlsx)</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="export-dropdown-item"
+                          onClick={() => {
+                            exportReagentsToCsv(filteredReagents, '필터 결과');
+                            setExportMenuOpen(false);
+                            showToast(
+                              `필터 결과 ${filteredReagents.length}건을 CSV로 내보냈습니다.`
+                            );
+                          }}
+                        >
+                          <Download size={15} />
+                          <span>필터 결과 CSV (.csv)</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             <button

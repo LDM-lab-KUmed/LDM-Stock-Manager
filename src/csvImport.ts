@@ -769,3 +769,104 @@ export function downloadCsvTemplate(): void {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function exportReagentsToExcel(
+  reagents: import('./types').Reagent[],
+  label = '전체'
+): void {
+  const headers = [
+    'ID',
+    '시약명',
+    '제조사',
+    'Cat. No.',
+    '공급업체',
+    '분류',
+    '형태',
+    '보관농도',
+    '농도단위',
+    '용매·희석용매',
+    '보관조건',
+    '실제위치',
+    '남은수량',
+    '수량단위',
+    '구매일',
+    '유효기간',
+    '메모',
+    '최근수정자',
+    '최근수정일시',
+  ];
+
+  const rows = reagents.map((r) => [
+    r.labelId,
+    r.name,
+    r.manufacturer,
+    r.catalogNumber,
+    r.vendor,
+    r.category,
+    r.form,
+    r.concentrationValue,
+    r.concentrationUnit,
+    r.solvent,
+    r.storageCondition,
+    r.location,
+    r.quantityAmount === null ? '' : r.quantityAmount,
+    r.quantityUnit,
+    r.purchaseDate,
+    r.expiryDate,
+    r.memo,
+    r.updatedByName,
+    r.updatedAt,
+  ]);
+
+  const wsMain = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  wsMain['!cols'] = [
+    { wch: 12 }, // ID
+    { wch: 28 }, // 시약명
+    { wch: 15 }, // 제조사
+    { wch: 15 }, // Cat. No.
+    { wch: 16 }, // 공급업체
+    { wch: 20 }, // 분류
+    { wch: 14 }, // 형태
+    { wch: 10 }, // 보관농도
+    { wch: 10 }, // 농도단위
+    { wch: 18 }, // 용매
+    { wch: 10 }, // 보관조건
+    { wch: 24 }, // 실제위치
+    { wch: 10 }, // 남은수량
+    { wch: 10 }, // 수량단위
+    { wch: 13 }, // 구매일
+    { wch: 13 }, // 유효기간
+    { wch: 36 }, // 메모
+    { wch: 14 }, // 최근수정자
+    { wch: 22 }, // 최근수정일시
+  ];
+
+  // Backup summary sheet
+  const now = new Date();
+  const kstStr = now.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
+  const catCount = new Map<string, number>();
+  for (const r of reagents) {
+    const key = r.category || '(미분류)';
+    catCount.set(key, (catCount.get(key) ?? 0) + 1);
+  }
+
+  const summaryRows: (string | number)[][] = [
+    ['LDM LAB 시약·스톡 대장 백업 요약', ''],
+    ['백업 시각 (KST)', kstStr],
+    ['백업 범위', label],
+    ['총 시약 수', reagents.length],
+    ['', ''],
+    ['분류별 현황', '건수'],
+    ...Array.from(catCount.entries()),
+  ];
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  wsSummary['!cols'] = [{ wch: 26 }, { wch: 26 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsMain, '시약대장');
+  XLSX.utils.book_append_sheet(wb, wsSummary, '백업요약');
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const suffix = label === '전체' ? '' : '_필터결과';
+  XLSX.writeFile(wb, `LDM_LAB_시약대장_백업_${todayStr}${suffix}.xlsx`);
+}

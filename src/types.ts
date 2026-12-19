@@ -241,7 +241,10 @@ export function formatShortTimestamp(iso: string): string {
   return `${month}.${day} ${hour}:${min}`;
 }
 
-export function exportReagentsToCsv(reagents: Reagent[]): void {
+export function exportReagentsToCsv(
+  reagents: Reagent[],
+  label = '전체'
+): void {
   const headers = [
     'ID',
     '시약명',
@@ -302,8 +305,9 @@ export function exportReagentsToCsv(reagents: Reagent[]): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   const todayStr = new Date().toISOString().slice(0, 10);
+  const suffix = label === '전체' ? '' : '_필터결과';
   link.href = url;
-  link.download = `LDM_LAB_시약대장_${todayStr}.csv`;
+  link.download = `LDM_LAB_시약대장_백업_${todayStr}${suffix}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
